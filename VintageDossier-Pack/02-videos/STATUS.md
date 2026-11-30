@@ -1,5 +1,5 @@
 # STATUS
-Current stage: **Stage 2 - Research** (topic chosen: viewer's own, slug `seven-five`; see seven-five/STATUS.md)
+Current stage: **Stage 4 - Script** (slug `seven-five`; see seven-five/STATUS.md)
 Slug: seven-five
 
 ## Setup
