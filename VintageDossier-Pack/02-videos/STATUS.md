@@ -1,6 +1,6 @@
 # STATUS
-Current stage: **Stage 1 – Topics** (10 ideas delivered, waiting for viewer's choice)
-Slug: (not chosen yet)
+Current stage: **Stage 2 - Research** (topic chosen: viewer's own, slug `seven-five`; see seven-five/STATUS.md)
+Slug: seven-five
 
 ## Setup
 - Pack unzipped into working directory.
