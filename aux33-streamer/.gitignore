@@ -3,3 +3,4 @@
 **/recordings/*
 !**/data/.keep
 !**/recordings/.keep
+__pycache__/
