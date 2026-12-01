@@ -120,6 +120,7 @@ function friendlyError(text) {
   const t = text.toLowerCase();
   if (!t.trim()) return '';
   if (t.includes('404') && t.includes('rtsp')) return 'waiting for the program feed';
+  if (t.includes('error opening output') || t.includes('input/output error')) return 'platform refused the stream (check the stream key, and that the live event is set up on the platform)';
   if (t.includes('connection refused')) return 'platform refused the connection (check the server URL)';
   if (t.includes('broken pipe') || t.includes('end of file') || t.includes('connection reset')) return 'platform closed the connection (check the stream key, or the event may have ended)';
   if (t.includes('timed out') || t.includes('timeout')) return 'platform did not answer (network problem)';
