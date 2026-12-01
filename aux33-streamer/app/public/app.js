@@ -839,6 +839,7 @@ async function startPreview() {
   const video = $('#dock video');
   const quality = $('#dock .pv-q').value;
   dockEl().classList.remove('hidden');
+  document.body.classList.add('watching');
   $$('[data-watch]').forEach((b) => { b.textContent = 'Watching'; });
   dockMsg('Connecting…');
   const retry = (why) => {
@@ -871,6 +872,7 @@ function stopPreview(restarting) {
   v.pause(); v.src = ''; v.load();
   if (restarting) return;
   dockEl().classList.add('hidden');
+  document.body.classList.remove('watching');
   $$('[data-watch]').forEach((b) => { b.textContent = 'Watch'; });
 }
 document.addEventListener('click', (e) => {
