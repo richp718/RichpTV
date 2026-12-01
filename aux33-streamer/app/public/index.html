@@ -31,6 +31,7 @@
 
   <nav>
     <button data-tab="live" class="on">Live</button>
+    <button data-tab="plan">Plan</button>
     <button data-tab="dest">Destinations</button>
     <button data-tab="rec">Recordings</button>
     <button data-tab="set">Settings</button>
@@ -52,7 +53,21 @@
       </div>
 
       <div class="card" id="goCard">
+        <label class="hidden" id="presetPickWrap">Client preset
+          <select id="presetPick"><option value="">— none —</option></select>
+        </label>
         <label>Event name (for the recording)<input id="eventName" placeholder="e.g. Smith Wedding" maxlength="60"></label>
+        <label>What to stream
+          <select id="sourcePick">
+            <option value="venue">Venue feed (YoloBox)</option>
+            <option value="video">Play an uploaded video as live</option>
+          </select>
+        </label>
+        <div id="videoPickWrap" class="hidden">
+          <label>Video<select id="videoPick"></select></label>
+          <label class="check"><input type="checkbox" id="endWhenDone" checked> End the broadcast when the video finishes</label>
+        </div>
+        <p class="muted small" id="nextSched"></p>
         <button id="goLive" class="btn live wide">Go Live</button>
       </div>
 
@@ -60,6 +75,16 @@
         <div class="row between"><div><b id="liveName"></b><div class="muted" id="liveSince"></div></div><div id="liveClock" class="clock">0:00:00</div></div>
         <button id="slateBtn" class="btn wide">Show "Be right back" slate now</button>
         <button id="endBtn" class="btn danger wide">End event</button>
+      </div>
+
+      <div class="card hidden" id="clipCard">
+        <h2>Clip that</h2>
+        <p class="muted small">Saves the last moments as a landscape clip and a vertical clip for Shorts / Reels / TikTok.</p>
+        <div class="clips">
+          <button class="btn clip" data-clip="30">Last<br><b>30s</b></button>
+          <button class="btn clip" data-clip="60">Last<br><b>60s</b></button>
+          <button class="btn clip" data-clip="90">Last<br><b>90s</b></button>
+        </div>
       </div>
 
       <div class="card">
@@ -71,6 +96,55 @@
       <div class="card">
         <h2>Alerts</h2>
         <div id="alertList" class="muted small">No alerts.</div>
+      </div>
+    </section>
+
+    <!-- PLAN -->
+    <section id="tab-plan" class="hidden">
+      <div class="card">
+        <h2>Client presets</h2>
+        <p class="muted small">Save which destinations each client uses, plus the title and description to paste into YouTube/Facebook.</p>
+        <div id="presetList"></div>
+        <button id="addPreset" class="btn primary wide">+ New preset</button>
+        <form id="presetForm" class="hidden">
+          <label>Preset name<input id="pName" maxlength="40" placeholder="e.g. Johnson Realty"></label>
+          <label>Event name for recordings<input id="pEvent" maxlength="60" placeholder="e.g. Johnson Open House"></label>
+          <div class="muted small">Destinations to turn on</div>
+          <div id="pDests"></div>
+          <label>Stream title<input id="pTitle" maxlength="100"></label>
+          <label>Description<textarea id="pDesc" rows="4" maxlength="5000"></textarea></label>
+          <div class="row gap">
+            <button class="btn primary" type="submit">Save</button>
+            <button class="btn" type="button" id="presetCancel">Cancel</button>
+            <button class="btn danger right hidden" type="button" id="presetDelete">Delete</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Schedule a stream</h2>
+        <p class="muted small">Starts by itself at that time. The server must be on. Venue streams show the slate until the YoloBox connects.</p>
+        <div id="schedList"></div>
+        <form id="schedForm">
+          <label>Starts<input type="datetime-local" id="scAt" required></label>
+          <label>Ends (optional — leave empty to end it yourself, or when the video finishes)<input type="datetime-local" id="scEnd"></label>
+          <label>Event name<input id="scName" maxlength="60"></label>
+          <label>Client preset<select id="scPreset"><option value="">— use the destinations that are on —</option></select></label>
+          <label>What to stream
+            <select id="scSource"><option value="venue">Venue feed (YoloBox)</option><option value="video">Play an uploaded video as live</option></select>
+          </label>
+          <label class="hidden" id="scVideoWrap">Video<select id="scVideo"></select></label>
+          <button class="btn primary" type="submit">Add to schedule</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Videos to play as live</h2>
+        <p class="muted small">Upload a finished video (MP4), then pick it on the Live tab or in the schedule. It plays once at normal speed, as if it were live.</p>
+        <div id="videoList"></div>
+        <label class="btn file wide">Upload a video<input type="file" id="videoFile" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v,.mkv"></label>
+        <div class="meter hidden" id="upMeter"><div id="upBar"></div></div>
+        <p class="muted small" id="upText"></p>
       </div>
     </section>
 
@@ -109,6 +183,10 @@
     <!-- RECORDINGS -->
     <section id="tab-rec" class="hidden">
       <div class="card">
+        <h2>Clips</h2>
+        <div id="clipList"></div>
+      </div>
+      <div class="card">
         <div class="row between"><h2>Finished recordings</h2><span class="muted small" id="diskFree"></span></div>
         <p class="muted small">Each event is saved as one MP4 when you press End event.</p>
         <div id="finishedList"></div>
@@ -128,6 +206,13 @@
         <div class="kv"><span>SRT URL</span><code id="sSrt"></code><button class="copy" data-copy="sSrt">Copy</button></div>
         <div class="kv"><span>RTMP server</span><code id="sRtmp"></code><button class="copy" data-copy="sRtmp">Copy</button></div>
         <div class="kv"><span>RTMP stream key</span><code id="sKey"></code><button class="copy" data-copy="sKey">Copy</button></div>
+        <form id="addrForm">
+          <label>Address the YoloBox should use (optional)
+            <input id="sAddr" placeholder="e.g. richp.synology.me" autocapitalize="off" spellcheck="false">
+          </label>
+          <p class="muted small">Leave empty for testing at home. For venues, put your Synology or server web address here — the addresses above update.</p>
+          <button class="btn" type="submit">Save address</button>
+        </form>
         <details class="small"><summary>Sending a separate vertical feed?</summary>
           <div class="kv"><span>Vertical SRT URL</span><code id="sSrtV"></code><button class="copy" data-copy="sSrtV">Copy</button></div>
           <div class="kv"><span>Vertical RTMP server</span><code id="sRtmpV"></code><button class="copy" data-copy="sRtmpV">Copy</button></div>
@@ -145,6 +230,7 @@
             <option value="720p60">720p 60fps (5.5 Mbps)</option>
           </select>
         </label>
+        <p class="note" id="encNote"></p>
         <label class="check"><input type="checkbox" id="sSlate"> Backup slate (keeps platforms live if the venue feed drops)</label>
         <p class="note" id="slateNote"></p>
         <label>Freeze the last picture this many seconds before showing the slate

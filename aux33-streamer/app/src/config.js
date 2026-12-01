@@ -33,6 +33,7 @@ export const config = {
   publicHost: env.PUBLIC_HOST || '',
   publicIp: env.PUBLIC_IP || env.PUBLIC_HOST || '',
   encoderPreset: env.ENCODER_PRESET || 'veryfast',
+  hwEncoder: env.HW_ENCODER || 'auto', // auto = use the video chip if the container can see it, off = never
   defaultQuality: env.DEFAULT_QUALITY || '1080p30',
   mediamtxHost: env.MEDIAMTX_HOST || 'mediamtx',
   mediamtxApi: env.MEDIAMTX_API || 'http://mediamtx:9997',
@@ -47,6 +48,8 @@ export const paths = {
   slateDir: path.join(config.dataDir, 'slate'),
   events: path.join(config.dataDir, 'events.json'),
   finishedDir: path.join(config.recordingsDir, 'finished'),
+  clipsDir: path.join(config.recordingsDir, 'clips'),
+  uploadsDir: path.join(config.recordingsDir, 'videos'),
 };
 
 // Names of the streams inside the media server.

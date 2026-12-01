@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { config, paths, streams, rtspUrl, rtmpPublishUrl } from './config.js';
 import * as store from './store.js';
 import { QUALITY } from './store.js';
-import { Switcher } from './switcher.js';
+import path from 'node:path';
+import { Switcher, encoderType } from './switcher.js';
 import { Pusher } from './pusher.js';
 import { pathInfo, srtStats } from './mediamtx.js';
 import { rawSlate } from './slate.js';
@@ -31,7 +32,26 @@ function fitFilter(w, h) {
   return `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`;
 }
 // Cut the middle 9:16 out of a 16:9 picture (used when the YoloBox only sends one feed).
-const cropFilter = (w, h) => `crop=trunc(ih*9/32)*2:ih,scale=${w}:${h}`;
+const cropFilter = (w, h) => `crop='min(iw,trunc(ih*9/32)*2)':ih,scale=${w}:${h},setsar=1`;
+
+const usesVideo = () => store.get().source === 'video';
+const videoPath = () => path.join(paths.uploadsDir, path.basename(store.get().videoFile || ''));
+
+// Where a switcher gets its picture: the venue feed from the media server, or an uploaded video
+// played once at normal speed ("pre-recorded as live").
+async function inputSpec(name) {
+  if (usesVideo()) {
+    const file = videoPath();
+    const info = await rec.videoInfo(file);
+    let started = false;
+    return {
+      url: file,
+      inputArgs: ['-re'],
+      probe: async () => { if (started) return { ready: false }; started = true; return { ready: true, hasAudio: info.hasAudio }; },
+    };
+  }
+  return { url: rtspUrl(name), probe: () => pathInfo(name) };
+}
 
 const needsVertical = () => store.get().destinations.some((d) => d.enabled && d.feed === 'vertical');
 
@@ -39,17 +59,19 @@ const needsVertical = () => store.get().destinations.some((d) => d.enabled && d.
 function feedFor(dest) {
   const s = store.get();
   if (dest.feed === 'vertical') return streams.programVertical;
-  return s.backupSlate ? streams.program : streams.live();
+  return s.backupSlate || usesVideo() ? streams.program : streams.live();
 }
 
 async function startMain() {
   const s = store.get();
-  if (!s.backupSlate || mainSwitcher) return;
+  if ((!s.backupSlate && !usesVideo()) || mainSwitcher) return;
   const q = QUALITY[s.quality] || QUALITY['1080p30'];
+  const input = await inputSpec(streams.live());
   mainSwitcher = new Switcher({
     name: 'main',
-    inputUrl: rtspUrl(streams.live()),
-    probeInput: () => pathInfo(streams.live()),
+    inputUrl: input.url,
+    inputArgs: input.inputArgs,
+    probeInput: input.probe,
     videoFilter: fitFilter(q.w, q.h),
     w: q.w, h: q.h, fps: q.fps, kbps: q.kbps,
     outputUrl: rtmpPublishUrl(streams.program),
@@ -57,6 +79,12 @@ async function startMain() {
     slateAfterMs: (s.slateAfterSeconds || 2) * 1000,
   });
   mainSwitcher.forceSlate = forceSlate;
+  mainSwitcher.on('hwfail', () => alerts.send('Hardware encoder not working', 'Switched to software encoding. If the picture stutters, choose 720p in Settings.', { key: 'hwfail', cooldownMs: 3600_000 }));
+  mainSwitcher.on('finished', () => {
+    if (!usesVideo()) return;
+    log('video finished playing');
+    if (store.get().endWhenVideoEnds) setTimeout(() => end().catch(() => {}), 4000); // a few seconds of slate, then stop
+  });
   mainSwitcher.start();
 }
 
@@ -64,12 +92,13 @@ async function startVertical() {
   if (vertSwitcher) return;
   const s = store.get();
   const q = QUALITY[s.quality] || QUALITY['1080p30'];
-  const separate = s.verticalSource === 'separate';
-  const name = separate ? streams.vertical() : streams.live();
+  const separate = s.verticalSource === 'separate' && !usesVideo();
+  const input = await inputSpec(separate ? streams.vertical() : streams.live());
   vertSwitcher = new Switcher({
     name: 'vertical',
-    inputUrl: rtspUrl(name),
-    probeInput: () => pathInfo(name),
+    inputUrl: input.url,
+    inputArgs: input.inputArgs,
+    probeInput: input.probe,
     videoFilter: separate ? fitFilter(VERTICAL.w, VERTICAL.h) : cropFilter(VERTICAL.w, VERTICAL.h),
     w: VERTICAL.w, h: VERTICAL.h, fps: q.fps, kbps: VERTICAL.kbps,
     outputUrl: rtmpPublishUrl(streams.programVertical),
@@ -109,12 +138,22 @@ async function syncOutputs() {
 }
 
 // ---------- actions from the control page ----------
-export async function goLive(eventName) {
+export async function goLive(eventName, opts = {}) {
   const s = store.get();
   if (s.live) return;
   if (!s.destinations.some((d) => d.enabled)) throw new Error('Turn on at least one destination first.');
-  store.update((st) => { st.live = true; st.liveSince = Date.now(); st.eventName = (eventName || '').trim(); });
-  log(`GO LIVE: ${eventName || '(no name)'}`);
+  const source = opts.source === 'video' ? 'video' : 'venue';
+  if (source === 'video') {
+    if (!opts.videoFile || !rec.resolve('videos', path.basename(opts.videoFile))) throw new Error('Pick a video to play (upload one on the Plan tab).');
+  }
+  store.update((st) => {
+    st.live = true; st.liveSince = Date.now(); st.eventName = (eventName || '').trim();
+    st.source = source;
+    st.videoFile = source === 'video' ? path.basename(opts.videoFile) : '';
+    st.endWhenVideoEnds = opts.endWhenVideoEnds !== false;
+    st.scheduleId = opts.scheduleId || null;
+  });
+  log(`GO LIVE: ${eventName || '(no name)'}${source === 'video' ? ' (playing ' + opts.videoFile + ')' : ''}`);
   await syncOutputs();
 }
 
@@ -127,11 +166,13 @@ export async function end() {
   const from = Math.max(s.lastEventEnd || 0, s.liveSince - 12 * 3600_000);
   const to = Date.now();
   const event = { id: crypto.randomUUID(), name: s.eventName || 'Event', start: s.liveSince, end: to };
-  store.update((st) => { st.live = false; st.lastEventEnd = to; st.liveSince = null; });
+  if (s.scheduleId) markSchedule(s.scheduleId, 'done');
+  store.update((st) => { st.live = false; st.lastEventEnd = to; st.liveSince = null; st.scheduleId = null; });
   watch.inputAlerted = false; watch.inputDownSince = null;
   log(`END: ${event.name}`);
   saveEvent(event);
   // join the recording in the background (can take a minute for long events)
+  if (s.source === 'video') return; // nothing new was recorded: the video already exists
   rec.joinEvent({ name: event.name, from, to }).then((files) => {
     event.files = files;
     saveEvent(event);
@@ -158,6 +199,52 @@ export async function slateChanged() {
   const q = QUALITY[s.quality] || QUALITY['1080p30'];
   if (mainSwitcher) mainSwitcher.setSlate(await rawSlate('main', q.w, q.h));
   if (vertSwitcher) vertSwitcher.setSlate(await rawSlate('vertical', VERTICAL.w, VERTICAL.h));
+}
+
+// ---------- presets (saved setups per client) ----------
+export function applyPreset(id) {
+  const p = store.get().presets.find((x) => x.id === id);
+  if (!p) throw new Error('Preset not found.');
+  store.update((st) => {
+    for (const d of st.destinations) d.enabled = p.destinationIds.includes(d.id);
+  });
+  return p;
+}
+
+// ---------- "Clip that" ----------
+export function clipThat(seconds) {
+  const s = store.get();
+  if (s.source === 'video' && s.live) throw new Error('Clips come from the venue recording. While a video is playing, cut clips from the video file instead.');
+  return rec.makeClip({ seconds: Math.min(300, Math.max(10, Number(seconds) || 60)), name: s.eventName });
+}
+
+// ---------- schedule ----------
+async function runSchedule() {
+  const s = store.get();
+  const now = Date.now();
+  for (const item of s.schedule) {
+    if (item.status === 'waiting' && item.at <= now) {
+      if (now - item.at > 10 * 60_000) { markSchedule(item.id, 'missed', 'The server was off at the start time.'); continue; }
+      if (s.live) { markSchedule(item.id, 'skipped', 'Already live at the start time.'); continue; }
+      try {
+        if (item.presetId) applyPreset(item.presetId);
+        await goLive(item.eventName, { source: item.source, videoFile: item.videoFile, endWhenVideoEnds: !item.endAt, scheduleId: item.id });
+        markSchedule(item.id, 'started');
+        alerts.send('Scheduled stream started', `"${item.eventName || 'Stream'}" is now live${item.source === 'video' ? ' (playing ' + item.videoFile + ')' : ''}.`, { key: 'sched-' + item.id, cooldownMs: 0, priority: 'default', tags: 'calendar' });
+      } catch (e) {
+        markSchedule(item.id, 'failed', e.message);
+        alerts.send('Scheduled stream could not start', `"${item.eventName || 'Stream'}": ${e.message}`, { key: 'schedfail-' + item.id, cooldownMs: 0 });
+      }
+    }
+    if (item.status === 'started' && item.endAt && item.endAt <= now && s.live && s.scheduleId === item.id) {
+      markSchedule(item.id, 'done');
+      await end();
+    }
+  }
+}
+function markSchedule(id, status, note = '') {
+  store.update((st) => { const it = st.schedule.find((x) => x.id === id); if (it) { it.status = status; it.note = note; } });
+  log(`schedule ${id}: ${status} ${note}`);
 }
 
 function saveEvent(event) {
@@ -199,7 +286,7 @@ async function monitor() {
 
   if (s.live) {
     // venue feed dropped / came back
-    if (!info.ready) {
+    if (usesVideo()) { /* playing a video: the venue feed does not matter */ } else if (!info.ready) {
       watch.inputDownSince ??= Date.now();
       if (a.onInputDrop && !watch.inputAlerted && wasEverUpSinceLive() && Date.now() - watch.inputDownSince > 5000) {
         watch.inputAlerted = true;
@@ -261,6 +348,7 @@ function wasEverUpSinceLive() { return !!watch.everUp; }
 export function startMonitor() {
   const loop = async () => {
     try { await monitor(); } catch (e) { log('monitor error', e.message); }
+    try { await runSchedule(); } catch (e) { log('schedule error', e.message); }
     setTimeout(loop, 2000);
   };
   loop();
@@ -281,6 +369,10 @@ export function status() {
     liveSince: s.liveSince,
     eventName: s.eventName,
     backupSlate: s.backupSlate,
+    source: s.source,
+    videoFile: s.videoFile,
+    encoder: mainSwitcher?.status().encoder || encoderType(),
+    nextScheduled: s.schedule.filter((x) => x.status === 'waiting').sort((a, b) => a.at - b.at)[0] || null,
     forceSlate,
     input: health.input,
     vertical: s.verticalSource === 'separate' ? health.vertical : null,

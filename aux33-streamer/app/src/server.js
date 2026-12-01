@@ -98,6 +98,9 @@ function publicSettings() {
     backupSlate: s.backupSlate,
     slateAfterSeconds: s.slateAfterSeconds,
     verticalSource: s.verticalSource,
+    publicAddress: s.publicAddress,
+    presets: s.presets,
+    schedule: [...s.schedule].sort((a, b) => a.at - b.at),
     alerts: { ...s.alerts, pushoverToken: s.alerts.pushoverToken ? mask(s.alerts.pushoverToken) : '' },
   };
 }
@@ -105,7 +108,7 @@ function publicSettings() {
 function setupInfo(req) {
   // On a home NAS there is no fixed address: use the one the page was opened with.
   const seen = (req.headers.host || 'localhost').replace(/:\d+$/, '');
-  const host = config.publicIp || seen;
+  const host = store.get().publicAddress || config.publicIp || seen;
   const page = config.publicHost ? `https://${config.publicHost}` : `http://${req.headers.host}`;
   return {
     srtUrl: `srt://${host}:8890?streamid=publish:${streams.live()}`,
@@ -119,6 +122,15 @@ function setupInfo(req) {
     nasPassword: config.nasPassword,
   };
 }
+
+const cleanPreset = (b, old = {}) => ({
+  id: old.id || crypto.randomUUID(),
+  name: String(b.name ?? old.name ?? '').slice(0, 40) || 'Preset',
+  eventName: String(b.eventName ?? old.eventName ?? '').slice(0, 60),
+  destinationIds: Array.isArray(b.destinationIds) ? b.destinationIds.map(String) : old.destinationIds || [],
+  title: String(b.title ?? old.title ?? '').slice(0, 100),
+  description: String(b.description ?? old.description ?? '').slice(0, 5000),
+});
 
 const cleanDest = (b, old = {}) => ({
   id: old.id || crypto.randomUUID(),
@@ -190,6 +202,7 @@ async function api(req, res, url, p, m) {
       if (typeof b.backupSlate === 'boolean') st.backupSlate = b.backupSlate;
       if (b.slateAfterSeconds) st.slateAfterSeconds = Math.min(30, Math.max(1, Number(b.slateAfterSeconds) || 2));
       if (['crop', 'separate'].includes(b.verticalSource)) st.verticalSource = b.verticalSource;
+      if (typeof b.publicAddress === 'string') st.publicAddress = b.publicAddress.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '');
       if (b.alerts) {
         const a = b.alerts;
         for (const k of ['ntfyTopic', 'ntfyServer', 'pushoverUser']) if (typeof a[k] === 'string') st.alerts[k] = a[k].trim();
@@ -221,9 +234,61 @@ async function api(req, res, url, p, m) {
     return send(res, 200, publicSettings());
   }
 
+  // ----- presets -----
+  if (p === '/api/presets' && m === 'POST') {
+    const b = await json(req);
+    store.update((st) => st.presets.push(cleanPreset(b)));
+    return send(res, 200, publicSettings());
+  }
+  if ((mm = /^\/api\/presets\/([\w-]+)(\/apply)?$/.exec(p))) {
+    const id = mm[1];
+    const old = store.get().presets.find((x) => x.id === id);
+    if (!old) return send(res, 404, { error: 'Preset not found' });
+    if (mm[2] && m === 'POST') { engine.applyPreset(id); await engine.destinationsChanged(); return send(res, 200, publicSettings()); }
+    if (m === 'PUT') { const b = await json(req); store.update((st) => { st.presets = st.presets.map((x) => (x.id === id ? cleanPreset(b, old) : x)); }); }
+    else if (m === 'DELETE') store.update((st) => { st.presets = st.presets.filter((x) => x.id !== id); });
+    return send(res, 200, publicSettings());
+  }
+
+  // ----- schedule -----
+  if (p === '/api/schedule' && m === 'POST') {
+    const b = await json(req);
+    const at = Number(b.at);
+    if (!at || at < Date.now() - 60_000) return send(res, 400, { error: 'Pick a start time in the future.' });
+    const endAt = b.endAt ? Number(b.endAt) : null;
+    if (endAt && endAt <= at) return send(res, 400, { error: 'The end time must be after the start time.' });
+    if (b.source === 'video' && !rec.resolve('videos', String(b.videoFile || ''))) return send(res, 400, { error: 'Pick a video to play.' });
+    store.update((st) => st.schedule.push({
+      id: crypto.randomUUID(), at, endAt, status: 'waiting', note: '',
+      eventName: String(b.eventName || '').slice(0, 60),
+      presetId: b.presetId || null,
+      source: b.source === 'video' ? 'video' : 'venue',
+      videoFile: b.source === 'video' ? String(b.videoFile) : '',
+    }));
+    return send(res, 200, publicSettings());
+  }
+  if ((mm = /^\/api\/schedule\/([\w-]+)$/.exec(p)) && m === 'DELETE') {
+    store.update((st) => { st.schedule = st.schedule.filter((x) => x.id !== mm[1]); });
+    return send(res, 200, publicSettings());
+  }
+
+  // ----- videos to play as live -----
+  if (p === '/api/videos' && m === 'POST') {
+    try {
+      const name = await rec.saveUpload(req, url.searchParams.get('name'));
+      return send(res, 200, { ok: true, file: name });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+
+  // ----- Clip that -----
+  if (p === '/api/clip' && m === 'POST') {
+    try { const file = await engine.clipThat((await json(req)).seconds); return send(res, 200, { ok: true, file }); }
+    catch (e) { return send(res, 400, { error: e.message }); }
+  }
+
   if (p === '/api/live' && m === 'POST') {
     const b = await json(req);
-    try { await engine.goLive(b.eventName); } catch (e) { return send(res, 400, { error: e.message }); }
+    try { await engine.goLive(b.eventName, { source: b.source, videoFile: b.videoFile, endWhenVideoEnds: b.endWhenVideoEnds }); } catch (e) { return send(res, 400, { error: e.message }); }
     return send(res, 200, engine.status());
   }
   if (p === '/api/end' && m === 'POST') { await engine.end(); return send(res, 200, engine.status()); }
@@ -250,6 +315,8 @@ async function api(req, res, url, p, m) {
     const strip = (x) => ({ file: x.file, size: x.size, start: x.start, modified: x.modified });
     return send(res, 200, {
       finished: rec.finished(),
+      clips: rec.clips(),
+      videos: rec.videos(),
       pieces: [...rec.pieces('live').map(strip).map((x) => ({ ...x, kind: 'live' })), ...rec.pieces('vertical').map(strip).map((x) => ({ ...x, kind: 'vertical' }))].sort((a, b) => b.start - a.start),
       events: engine.events().slice(0, 50),
       joining: rec.jobStatus(),
@@ -261,7 +328,7 @@ async function api(req, res, url, p, m) {
     rec.joinEvent({ name: b.name || 'Joined', from: Number(b.from) || 0, to: Number(b.to) || Date.now() });
     return send(res, 200, { ok: true });
   }
-  if ((mm = /^\/api\/recordings\/(finished|live|vertical)\/(.+)$/.exec(p))) {
+  if ((mm = /^\/api\/recordings\/(finished|live|vertical|clips|videos)\/(.+)$/.exec(p))) {
     const file = rec.resolve(mm[1], decodeURIComponent(mm[2]));
     if (!file) return send(res, 404, { error: 'Not found' });
     if (m === 'GET') return sendFile(req, res, file, { download: url.searchParams.has('download') });

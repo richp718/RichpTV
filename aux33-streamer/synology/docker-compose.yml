@@ -23,6 +23,10 @@ services:
     restart: unless-stopped
     ports:
       - "8033:8080"        # control page
+    # Lets the app use the NAS's built-in video chip (Intel Quick Sync) for 1080p.
+    # If the project won't start with an error about /dev/dri, delete these two lines.
+    devices:
+      - /dev/dri:/dev/dri
     environment:
       ADMIN_PASSWORD: "change-me"          # CHANGE ME: control page password (letters and numbers)
       TZ: "America/New_York"               # CHANGE ME if needed: America/Chicago, America/Denver, America/Los_Angeles

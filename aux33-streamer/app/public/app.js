@@ -17,6 +17,8 @@ let settings = null;
 let status = null;
 let setup = null;
 let editingId = null;
+let editingPreset = null;
+let videos = [];
 
 // ---------- time (always 12-hour) ----------
 const time12 = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -64,6 +66,7 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('main section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
   try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
   if (b.dataset.tab === 'rec') loadRecordings();
+  if (b.dataset.tab === 'plan') loadVideos().catch(() => {});
 }));
 
 // ---------- live tab ----------
@@ -97,6 +100,10 @@ function renderStatus() {
   if (!s.live) {
     tag.className = 'tag'; tag.textContent = 'OFF';
     $('#progText').textContent = 'Nothing is being sent to the platforms. Press Go Live to start.';
+  } else if (s.source === 'video' && s.program) {
+    const playing = s.program.mode === 'live';
+    tag.className = 'tag ' + (playing ? 'live' : 'slate'); tag.textContent = playing ? 'VIDEO' : 'SLATE';
+    $('#progText').textContent = playing ? `Playing "${s.videoFile}" as live.` : `Slate showing ("${s.videoFile}" ${s.program.inputUp ? 'is starting' : 'has finished'}).`;
   } else if (!s.backupSlate) {
     tag.className = 'tag ' + (inp.ready ? 'live' : 'slate'); tag.textContent = inp.ready ? 'VENUE FEED' : 'NO FEED';
     $('#progText').textContent = 'Backup slate is off: the venue feed goes straight to the platforms.';
@@ -113,6 +120,8 @@ function renderStatus() {
 
   // go live / end controls
   $('#goCard').classList.toggle('hidden', s.live);
+  $('#clipCard').classList.toggle('hidden', !(s.source !== 'video' || !s.live) || !(s.input.ready || s.live));
+  $('#nextSched').textContent = s.nextScheduled ? `Next scheduled: "${s.nextScheduled.eventName || 'Stream'}" at ${dateTime12(s.nextScheduled.at)}` : '';
   $('#liveCtl').classList.toggle('hidden', !s.live);
   if (s.live) {
     $('#liveName').textContent = s.eventName || 'Live event';
@@ -156,7 +165,12 @@ $('#liveDests').addEventListener('change', tryDo(async (e) => {
 $('#goLive').addEventListener('click', tryDo(async () => {
   $('#goLive').disabled = true;
   try {
-    status = await call('POST', '/api/live', { eventName: $('#eventName').value });
+    status = await call('POST', '/api/live', {
+      eventName: $('#eventName').value,
+      source: $('#sourcePick').value,
+      videoFile: $('#videoPick').value,
+      endWhenVideoEnds: $('#endWhenDone').checked,
+    });
     toast('You are live!');
     renderStatus();
   } finally { $('#goLive').disabled = false; }
@@ -244,6 +258,10 @@ async function loadRecordings() {
   $('#finishedList').innerHTML = joining.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Saving… (long events take a few minutes)</div></div></div>`).join('')
     + (r.finished.map((f) => fileRow('finished', f.file, `${size(f.size)} · saved ${dateTime12(f.modified)}`)).join('')
     || (joining.length ? '' : '<p class="muted small">None yet.</p>'));
+  const clipJobs = Object.entries(r.joining).filter(([k, v]) => v === 'working' && !r.finished.some((f) => f.file === k) && !joining.includes(k)).map(([k]) => k);
+  $('#clipList').innerHTML = clipJobs.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Making the clip…</div></div></div>`).join('')
+    + (r.clips.map((f) => fileRow('clips', f.file, `${size(f.size)} · ${dateTime12(f.modified)}`)).join('') || (clipJobs.length ? '' : '<p class="muted small">Tap "Clip that" on the Live tab while streaming.</p>'));
+  if (clipJobs.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 4000);
   $('#pieceList').innerHTML = r.pieces.map((p) => fileRow(p.kind, p.file, `${p.kind === 'vertical' ? 'Vertical · ' : ''}started ${dateTime12(p.start)} · ${size(p.size)}`, dateTime12(p.start))).join('')
     || '<p class="muted small">None yet.</p>';
   if (joining.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
@@ -269,9 +287,13 @@ function renderSettings() {
   $('#sSlate').checked = s.backupSlate;
   $('#sSlateAfter').value = s.slateAfterSeconds;
   $('#sVert').value = s.verticalSource;
+  if (document.activeElement !== $('#sAddr')) $('#sAddr').value = s.publicAddress || '';
   $('#slateNote').textContent = s.backupSlate
     ? 'On: the server re-encodes the picture once so it can switch to the slate smoothly. Recordings are always kept in the original YoloBox quality.'
     : 'Off: pure pass-through, no re-encoding. If the venue feed drops, Facebook/YouTube may end the broadcast.';
+  $('#encNote').textContent = status?.encoder === 'hardware'
+    ? 'Encoding with the video chip (hardware) — 1080p should be easy for this machine.'
+    : 'Encoding with the processor (software). On a Synology NAS, 720p is safest.';
   const live = status?.live;
   for (const id of ['#sQuality', '#sSlate', '#sVert']) $(id).disabled = !!live;
   const a = s.alerts;
@@ -338,7 +360,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- start ----------
-function renderAll() { renderStatus(); renderDestinations(); renderSettings(); }
+function renderAll() { renderStatus(); renderDestinations(); renderSettings(); renderPlan(); }
 
 async function refresh() {
   try { status = await call('GET', '/api/status'); renderStatus(); }
@@ -350,6 +372,7 @@ async function start() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   renderAll(); renderSetup(); refreshSlatePreview();
+  loadVideos().catch(() => {});
   let tab = 'live';
   try { tab = localStorage.getItem('aux33tab') || 'live'; } catch { /* private mode */ }
   $(`nav button[data-tab="${tab}"]`)?.click();
@@ -358,3 +381,150 @@ async function start() {
 }
 
 start().catch(() => showLogin());
+
+// ---------- Clip that ----------
+$('#clipCard').addEventListener('click', tryDo(async (e) => {
+  const b = e.target.closest('[data-clip]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await call('POST', '/api/clip', { seconds: Number(b.dataset.clip) });
+    toast(`Clip saving — find it on the Recordings tab`);
+  } finally { setTimeout(() => { b.disabled = false; }, 3000); }
+}));
+
+// ---------- source + preset pickers on the Live tab ----------
+$('#sourcePick').addEventListener('change', () => $('#videoPickWrap').classList.toggle('hidden', $('#sourcePick').value !== 'video'));
+$('#presetPick').addEventListener('change', tryDo(async () => {
+  const id = $('#presetPick').value;
+  if (!id) return;
+  settings = await call('POST', `/api/presets/${id}/apply`);
+  const p = settings.presets.find((x) => x.id === id);
+  if (p?.eventName) $('#eventName').value = p.eventName;
+  renderAll();
+  $('#presetPick').value = id;
+  toast(`Preset "${p.name}" applied`);
+}));
+
+function fillSelect(sel, items, keep) {
+  const old = sel.value;
+  sel.innerHTML = (keep || '') + items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  if ([...sel.options].some((o) => o.value === old)) sel.value = old;
+}
+
+// ---------- Plan tab ----------
+function renderPlan() {
+  const s = settings;
+  const presetOpts = s.presets.map((p) => [p.id, p.name]);
+  fillSelect($('#presetPick'), presetOpts, '<option value="">— none —</option>');
+  $('#presetPickWrap').classList.toggle('hidden', !s.presets.length);
+  fillSelect($('#scPreset'), presetOpts, '<option value="">— use the destinations that are on —</option>');
+  const vidOpts = videos.map((v) => [v.file, v.file]);
+  fillSelect($('#videoPick'), vidOpts);
+  fillSelect($('#scVideo'), vidOpts);
+  const destName = (id) => s.destinations.find((d) => d.id === id)?.name;
+
+  $('#presetList').innerHTML = s.presets.map((p) => `<div class="item"><div class="info"><b>${esc(p.name)}</b>
+    <div class="muted small">${esc(p.destinationIds.map(destName).filter(Boolean).join(', ') || 'no destinations')}</div></div>
+    <button class="btn" data-pedit="${p.id}">Edit</button></div>`).join('') || '<p class="muted small">No presets yet.</p>';
+
+  $('#schedList').innerHTML = s.schedule.filter((x) => x.status === 'waiting' || Date.now() - x.at < 3 * 86400_000).map((x) => {
+    const what = x.source === 'video' ? `video "${x.videoFile}"` : 'venue feed';
+    const preset = s.presets.find((p) => p.id === x.presetId)?.name;
+    return `<div class="item"><div class="info"><b>${esc(x.eventName || 'Stream')}</b>
+      <div class="muted small">${dateTime12(x.at)}${x.endAt ? ' – ' + time12(x.endAt) : ''} · ${esc(what)}${preset ? ' · ' + esc(preset) : ''}</div>
+      <div class="small status-${x.status}">${esc({ waiting: 'Waiting', started: 'Started', done: 'Done', failed: 'Failed', missed: 'Missed', skipped: 'Skipped' }[x.status] || x.status)}${x.note ? ' — ' + esc(x.note) : ''}</div></div>
+      <button class="btn danger" data-sdel="${x.id}">${x.status === 'waiting' ? 'Cancel' : 'Remove'}</button></div>`;
+  }).join('') || '<p class="muted small">Nothing scheduled.</p>';
+
+  $('#videoList').innerHTML = videos.map((v) => `<div class="item"><div class="info">${esc(v.file)}<div class="muted small">${size(v.size)}</div></div>
+    <button class="btn danger" data-vdel="${esc(v.file)}">Delete</button></div>`).join('') || '<p class="muted small">No videos yet.</p>';
+}
+
+function openPresetForm(p) {
+  editingPreset = p?.id || null;
+  $('#pName').value = p?.name || '';
+  $('#pEvent').value = p?.eventName || '';
+  $('#pTitle').value = p?.title || '';
+  $('#pDesc').value = p?.description || '';
+  $('#pDests').innerHTML = settings.destinations.map((d) => `<label class="check"><input type="checkbox" value="${d.id}" ${p ? (p.destinationIds.includes(d.id) ? 'checked' : '') : (d.enabled ? 'checked' : '')}> ${esc(d.name)}</label>`).join('')
+    || '<p class="muted small">Add destinations first.</p>';
+  $('#presetDelete').classList.toggle('hidden', !p);
+  $('#presetForm').classList.remove('hidden');
+  $('#addPreset').classList.add('hidden');
+}
+function closePresetForm() { $('#presetForm').classList.add('hidden'); $('#addPreset').classList.remove('hidden'); editingPreset = null; }
+$('#addPreset').addEventListener('click', () => openPresetForm(null));
+$('#presetCancel').addEventListener('click', closePresetForm);
+$('#presetList').addEventListener('click', (e) => { const id = e.target.dataset.pedit; if (id) openPresetForm(settings.presets.find((p) => p.id === id)); });
+$('#presetForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  const body = { name: $('#pName').value.trim(), eventName: $('#pEvent').value.trim(), title: $('#pTitle').value, description: $('#pDesc').value,
+    destinationIds: $$('#pDests input:checked').map((i) => i.value) };
+  if (!body.name) throw new Error('Give the preset a name.');
+  settings = editingPreset ? await call('PUT', '/api/presets/' + editingPreset, body) : await call('POST', '/api/presets', body);
+  closePresetForm(); renderAll(); toast('Preset saved');
+}));
+$('#presetDelete').addEventListener('click', tryDo(async () => {
+  if (!confirm('Delete this preset?')) return;
+  settings = await call('DELETE', '/api/presets/' + editingPreset);
+  closePresetForm(); renderAll();
+}));
+
+$('#scSource').addEventListener('change', () => $('#scVideoWrap').classList.toggle('hidden', $('#scSource').value !== 'video'));
+$('#scPreset').addEventListener('change', () => {
+  const p = settings.presets.find((x) => x.id === $('#scPreset').value);
+  if (p?.eventName && !$('#scName').value) $('#scName').value = p.eventName;
+});
+$('#schedForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  const at = new Date($('#scAt').value).getTime();
+  const endAt = $('#scEnd').value ? new Date($('#scEnd').value).getTime() : null;
+  settings = await call('POST', '/api/schedule', { at, endAt, eventName: $('#scName').value.trim(), presetId: $('#scPreset').value || null,
+    source: $('#scSource').value, videoFile: $('#scVideo').value });
+  $('#schedForm').reset(); $('#scVideoWrap').classList.add('hidden');
+  renderAll(); toast(`Scheduled for ${dateTime12(at)}`);
+}));
+$('#schedList').addEventListener('click', tryDo(async (e) => {
+  const id = e.target.dataset.sdel;
+  if (!id) return;
+  settings = await call('DELETE', '/api/schedule/' + id);
+  renderAll();
+}));
+
+async function loadVideos() { videos = (await call('GET', '/api/recordings')).videos; renderPlan(); }
+$('#videoList').addEventListener('click', tryDo(async (e) => {
+  const f = e.target.dataset.vdel;
+  if (!f || !confirm(`Delete "${f}" from the server?`)) return;
+  await call('DELETE', '/api/recordings/videos/' + encodeURIComponent(f));
+  await loadVideos();
+}));
+$('#videoFile').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/videos?name=' + encodeURIComponent(f.name));
+  $('#upMeter').classList.remove('hidden');
+  xhr.upload.onprogress = (ev) => {
+    if (!ev.lengthComputable) return;
+    $('#upBar').style.width = (ev.loaded / ev.total) * 100 + '%';
+    $('#upText').textContent = `Uploading ${size(ev.loaded)} of ${size(ev.total)}… keep this page open.`;
+  };
+  xhr.onload = () => {
+    $('#upMeter').classList.add('hidden');
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch { /* not json */ }
+    $('#upText').textContent = xhr.status === 200 ? `Uploaded "${r.file}".` : (r.error || 'Upload failed.');
+    e.target.value = '';
+    loadVideos().catch(() => {});
+  };
+  xhr.onerror = () => { $('#upMeter').classList.add('hidden'); $('#upText').textContent = 'Upload failed — check the connection and try again.'; };
+  xhr.send(f);
+});
+
+// ---------- public address ----------
+$('#addrForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  settings = await call('PUT', '/api/settings', { publicAddress: $('#sAddr').value });
+  setup = await call('GET', '/api/setup');
+  renderSetup(); renderAll(); toast('Saved — update the address on the YoloBox too');
+}));

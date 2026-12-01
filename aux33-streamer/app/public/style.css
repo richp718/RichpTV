@@ -83,3 +83,14 @@ a { color: var(--gold); }
 .dest-card .info { flex: 1; min-width: 0; }
 .dest-card .info .muted { font-size: 13px; }
 .dest-card .btn { margin: 0; }
+
+textarea { display: block; width: 100%; margin-top: 5px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: #0b0e14; color: var(--text); font: inherit; }
+.clips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.btn.clip { margin: 0; padding: 16px 6px; background: var(--gold); border-color: var(--gold); color: #111; line-height: 1.2; }
+.btn.clip b { font-size: 22px; }
+.item { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.item:first-child { border-top: 0; }
+.item .info { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.item .btn { margin: 0; font-size: 13px; padding: 8px 10px; }
+.status-waiting { color: var(--gold); } .status-started, .status-done { color: var(--green); } .status-failed, .status-missed, .status-skipped { color: var(--red); }
+#presetForm { margin-top: 10px; }

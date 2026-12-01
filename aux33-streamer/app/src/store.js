@@ -19,6 +19,13 @@ const defaults = () => ({
     onLowBitrate: true,
     onDestinationFail: true,
   },
+  presets: [],                   // saved setups per client
+  schedule: [],                  // streams that start by themselves
+  publicAddress: '',             // e.g. richp.synology.me — used in the YoloBox addresses
+  source: 'venue',               // venue = YoloBox feed, video = play an uploaded video as live
+  videoFile: '',
+  endWhenVideoEnds: true,
+  scheduleId: null,
   live: false,
   eventName: '',
   liveSince: null,

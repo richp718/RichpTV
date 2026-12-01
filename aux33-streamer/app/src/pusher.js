@@ -60,6 +60,7 @@ export class Pusher extends EventEmitter {
     let lastAt = Date.now();
     let buf = '';
     p.stdout.on('data', (d) => {
+      if (!this.running || this.proc !== p) return;
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {

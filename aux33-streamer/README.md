@@ -17,6 +17,9 @@ texts your phone if anything goes wrong.
 | **Venue drops? Platforms stay live** with a "We'll be right back" slate, then switch back by themselves | ✅ |
 | Phone alerts: feed dropped / back, weak upload, destination failed, disk full | ✅ |
 | Phone-friendly control page, password, HTTPS | ✅ (basic — Stage 2 adds presets, viewer counts) |
+| **Clip that** button — last 30/60/90 s as landscape + vertical clips | ✅ |
+| Client presets, scheduled streams, pre-recorded video played as live | ✅ |
+| Hardware (video chip) encoding on Intel machines like the Synology DS220+ | ✅ automatic, falls back to software |
 
 Coming next: Stage 2 (presets per client, viewer counts), Stage 3 (combined chat),
 Stage 4 (AI shorts / "Clip that"), Stage 5 (overlays, scheduling, stats, client pages).
@@ -134,6 +137,28 @@ On the Synology (DSM):
 
 You can also tap **Go Live** before the YoloBox is sending — the platforms will
 show the slate until the feed arrives.
+
+### Clip that
+While the venue feed is connected, tap **Last 30s / 60s / 90s** on the Live tab. A few
+moments later the **Recordings → Clips** list has two files: a landscape clip and a vertical
+9:16 clip ready for Shorts / Reels / TikTok. (Captions and automatic "best moments" come in
+the AI clips update.)
+
+### Client presets (Plan tab)
+Save which destinations each client uses, the event name, and a title/description.
+On the Live tab pick the preset before **Go Live** — the right destinations switch on.
+(For now, paste the title/description into YouTube/Facebook yourself; pushing them
+automatically needs the platform connections that come with the chat update.)
+
+### Schedule a stream (Plan tab)
+Pick a start time (and optionally an end time), a preset, and what to stream. At that time
+AUX33 goes live by itself and your phone gets an alert. For a venue stream it shows the slate
+until the YoloBox connects. The server must be on.
+
+### Play a pre-recorded video as live (Plan tab)
+Upload a finished MP4 under **Videos to play as live**. Then either pick it on the Live tab
+("What to stream" → *Play an uploaded video as live*) or schedule it. It plays once at normal
+speed on every destination and ends the broadcast when it finishes.
 
 ### Settings worth knowing
 - **Quality:** 1080p 30fps is the default. 1080p 60fps for basketball needs a

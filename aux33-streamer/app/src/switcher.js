@@ -10,6 +10,7 @@
 // Because the encoder is fed at a steady clock rate, its output never stops or
 // jumps, so Facebook/YouTube see one unbroken broadcast even while the hotspot drops.
 
+import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { config } from './config.js';
@@ -17,6 +18,15 @@ import { log, warn } from './log.js';
 
 const AUDIO_RATE = 48000;
 const AUDIO_BYTES_PER_SAMPLE = 4; // 16-bit stereo
+const VAAPI_DEVICE = '/dev/dri/renderD128';
+
+// Hardware encoding (Intel Quick Sync on the Synology, via VAAPI) is used automatically when the
+// video chip is shared with the container. If it fails it falls back to software by itself.
+let hardwareBroken = false;
+export function encoderType() {
+  if (config.hwEncoder === 'off' || hardwareBroken) return 'software';
+  return fs.existsSync(VAAPI_DEVICE) ? 'hardware' : 'software';
+}
 
 export class Switcher extends EventEmitter {
   /**
@@ -90,29 +100,38 @@ export class Switcher extends EventEmitter {
       framesFrozen: this.stats.framesFrozen,
       drops: this.stats.drops,
       encoderSlow: this.stats.encoderSlow,
+      encoder: this.encoderKind || encoderType(),
     };
   }
 
   // ---------- encoder ----------
   startEncoder() {
     const o = this.o;
+    const hw = encoderType() === 'hardware';
+    this.encoderKind = hw ? 'hardware' : 'software';
+    const video = hw
+      ? ['-vf', 'format=nv12,hwupload', '-c:v', 'h264_vaapi', '-rc_mode', 'CBR', '-bf', '0']
+      : ['-c:v', 'libx264', '-preset', config.encoderPreset, '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+        // constant bitrate, so platforms see a steady stream even while the (static) slate is showing
+        '-x264-params', 'nal-hrd=cbr:force-cfr=1'];
     const args = [
       '-hide_banner', '-loglevel', 'error', '-nostats',
+      ...(hw ? ['-vaapi_device', VAAPI_DEVICE] : []),
       '-thread_queue_size', '256',
       '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${o.w}x${o.h}`, '-framerate', String(o.fps), '-i', 'pipe:0',
       '-thread_queue_size', '256',
       '-f', 's16le', '-ar', String(AUDIO_RATE), '-ac', '2', '-i', 'pipe:3',
       '-map', '0:v', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', config.encoderPreset, '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+      ...video,
       '-b:v', `${o.kbps}k`, '-maxrate', `${o.kbps}k`, '-bufsize', `${o.kbps * 2}k`,
-      '-g', String(o.fps * 2), '-keyint_min', String(o.fps * 2), '-sc_threshold', '0',
-      // constant bitrate, so platforms see a steady stream even while the (static) slate is showing
-      '-x264-params', 'nal-hrd=cbr:force-cfr=1',
+      '-g', String(o.fps * 2), '-keyint_min', String(o.fps * 2),
+      ...(hw ? [] : ['-sc_threshold', '0']),
       '-c:a', 'aac', '-b:a', '160k', '-ar', String(AUDIO_RATE),
       '-f', 'flv', o.outputUrl,
     ];
     const enc = spawn(config.ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
     this.encoder = enc;
+    const startedAt = Date.now();
     let errText = '';
     enc.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
     enc.stdin.on('error', () => {});
@@ -122,6 +141,11 @@ export class Switcher extends EventEmitter {
       this.encoder = null;
       if (!this.running) return;
       this.stats.encoderRestarts++;
+      if (hw && Date.now() - startedAt < 10000) {
+        hardwareBroken = true;
+        warn(`[${this.o.name}] hardware encoder failed (${errText.trim().split('\n').pop() || code}) — switching to software encoding`);
+        this.emit('hwfail');
+      }
       warn(`[${this.o.name}] encoder stopped (code ${code}): ${errText.trim().split('\n').pop() || ''} — restarting`);
       setTimeout(() => { if (this.running && !this.encoder) this.startEncoder(); }, 1000);
     });
@@ -134,7 +158,8 @@ export class Switcher extends EventEmitter {
       try { info = await this.o.probeInput(); } catch { /* media server busy */ }
       if (!this.running) return;
       if (info.ready) {
-        await this.runDecoder(info.hasAudio);
+        const code = await this.runDecoder(info.hasAudio);
+        if (code === 0) this.emit('finished'); // a video file played to the end
       }
       await sleep(1000);
     }
@@ -145,7 +170,7 @@ export class Switcher extends EventEmitter {
       const o = this.o;
       const args = [
         '-hide_banner', '-loglevel', 'error', '-nostats',
-        '-rtsp_transport', 'tcp', '-timeout', '5000000',
+        ...(o.inputArgs || ['-rtsp_transport', 'tcp', '-timeout', '5000000']),
         '-fflags', '+genpts+discardcorrupt', '-analyzeduration', '2000000', '-probesize', '2000000',
         '-i', o.inputUrl,
         '-map', '0:v:0', '-vf', `${o.videoFilter},fps=${o.fps},format=yuv420p`,
@@ -180,13 +205,13 @@ export class Switcher extends EventEmitter {
       dec.stdio[3].on('data', (chunk) => { this.aq.push(chunk); this.aqBytes += chunk.length; });
       let errText = '';
       dec.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
-      dec.on('exit', () => {
+      dec.on('exit', (code) => {
         if (this.decoder === dec) this.decoder = null;
         this.stats.decoderUp = false;
         this.emit('input', false);
         const last = errText.trim().split('\n').pop();
         log(`[${o.name}] venue feed disconnected${last ? ': ' + last : ''}`);
-        resolve();
+        resolve(code);
       });
     });
   }

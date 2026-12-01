@@ -77,12 +77,34 @@ Follow sections 2 and 3 of the main guide (`aux33-streamer/README.md`):
 - **Changing the password later:** Container Manager → Project → aux33 → **Stop** →
   **Edit** (YAML) → change it → **Save** → **Start**.
 
-## Optional: test from a venue over LTE
+## Stream from venues to your NAS
 
-To reach the NAS from outside your home, forward **UDP port 8890** on your home router
-to the NAS, and use your home's public IP in the YoloBox SRT URL instead of the NAS address.
-Most home internet has a slow *upload*, which limits how well this works — the cloud
-server doesn't have that problem. This is the main reason to move to a cloud server for real events.
+Your home upload (145 Mbps) is plenty, so the NAS can be your real event server.
+Follow **[VENUE.md](VENUE.md)** — about 20 minutes, all clicks.
+
+## Updating to a new version
+
+Your settings, stream keys and recordings are kept.
+
+1. Download the ZIP again (same link as Step 1) and unzip it.
+2. **File Station → docker → aux33-streamer** → **Upload → Upload - Overwrite**, and upload
+   the **app** folder from the new ZIP (only the `app` folder — leave `synology` alone, it
+   holds your password, settings and recordings).
+3. **Container Manager → Project → aux33 → Action → Stop**.
+4. **Action → Edit** (the YAML text). If these lines aren't there yet, add them under
+   `- "8033:8080"        # control page` with the same spacing:
+   ```
+       devices:
+         - /dev/dri:/dev/dri
+   ```
+   Click **Save**.
+5. **Action → Build**, then **Action → Start**. (Build takes a few minutes.)
+
+### After updating to this version (Batch 1)
+- **Settings → Broadcast:** the grey box tells you if the NAS video chip is in use
+  ("hardware"). If it is, choose **1080p 30fps** and Save.
+- If the project won't start and mentions `/dev/dri`, remove the two `devices` lines again
+  (Step 4) — it will run in software at 720p.
 
 ## When you're ready for the cloud server
 
