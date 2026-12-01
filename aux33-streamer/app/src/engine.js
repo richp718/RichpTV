@@ -252,6 +252,7 @@ export function hideFeatured() {
   if (vertSwitcher) vertSwitcher.overlay = null;
 }
 export const featuredMessage = () => featured.msg;
+export const programActive = () => !!mainSwitcher;
 
 // ---------- "Clip that" ----------
 export function clipThat(seconds) {

@@ -755,3 +755,74 @@ $('#tab-rec').addEventListener('click', tryDo(async (e) => {
     if (r.url && confirm('Posted. Open it now?')) window.open(r.url, '_blank');
   } catch (err) { e.target.disabled = false; e.target.textContent = 'Post'; throw err; }
 }));
+
+// ---------- live preview ----------
+const players = new Map(); // card -> { hls, retry, on }
+const PV_HINT = 'Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.';
+function pvMsg(card, t) { card.querySelector('.pv-msg').textContent = t; }
+async function startPreview(card) {
+  stopPreview(card, true);
+  const video = card.querySelector('video');
+  const quality = card.querySelector('.pv-q').value;
+  const st = { hls: null, retry: null, on: true };
+  players.set(card, st);
+  card.querySelector('.pv-box').classList.remove('hidden');
+  card.querySelector('.pv-start').textContent = 'Stop';
+  card.querySelector('.pv-mute').classList.remove('hidden');
+  pvMsg(card, 'Connecting…');
+  const retry = (why) => {
+    if (!st.on) return;
+    pvMsg(card, why || 'Waiting for video… (is the venue feed connected?)');
+    clearTimeout(st.retry);
+    st.retry = setTimeout(() => { if (st.on) startPreview(card); }, 4000);
+  };
+  let r;
+  try { r = await call('POST', '/api/preview/start', { quality }); } catch (e) { retry(e.message); return; }
+  if (!st.on) return;
+  card.querySelector('.pv-src').textContent = r.source === 'program' ? 'What viewers see' : 'Venue feed (not live yet)';
+  video.onplaying = () => pvMsg(card, (quality === 'low' ? 'Low-data' : 'Full-quality') + ' preview, a few seconds behind live.');
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2, manifestLoadingMaxRetry: 6 });
+    st.hls = hls;
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { hls.destroy(); st.hls = null; retry(); } });
+    hls.loadSource(r.url);
+    hls.attachMedia(video);
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = r.url;
+    video.onerror = () => retry();
+  } else { pvMsg(card, 'This browser cannot play the preview.'); return; }
+  video.play().catch(() => {});
+}
+function stopPreview(card, restarting) {
+  const st = players.get(card);
+  if (!st) return;
+  st.on = false; clearTimeout(st.retry);
+  if (st.hls) st.hls.destroy();
+  const v = card.querySelector('video');
+  v.pause(); v.src = ''; v.load();
+  players.delete(card);
+  if (restarting) return;
+  card.querySelector('.pv-box').classList.add('hidden');
+  card.querySelector('.pv-start').textContent = 'Watch';
+  card.querySelector('.pv-mute').classList.add('hidden');
+  card.querySelector('.pv-src').textContent = '';
+  pvMsg(card, PV_HINT);
+}
+$$('.preview-card').forEach((card) => {
+  card.querySelector('.pv-start').addEventListener('click', () => (players.has(card) ? stopPreview(card) : startPreview(card)));
+  card.querySelector('.pv-q').addEventListener('change', () => { if (players.has(card)) startPreview(card); });
+  card.querySelector('.pv-mute').addEventListener('click', (e) => {
+    const v = card.querySelector('video'); v.muted = !v.muted;
+    e.target.textContent = v.muted ? 'Sound on' : 'Sound off';
+  });
+});
+// stop players on hidden tabs (saves data), and switch source when going live / ending
+$$('nav button').forEach((b) => b.addEventListener('click', () => {
+  for (const card of [...players.keys()]) if (card.closest('section').classList.contains('hidden')) stopPreview(card);
+}));
+let lastProgram = null;
+setInterval(() => {
+  const now = !!(status && status.program);
+  if (lastProgram !== null && now !== lastProgram) for (const card of [...players.keys()]) startPreview(card);
+  lastProgram = now;
+}, 2000);

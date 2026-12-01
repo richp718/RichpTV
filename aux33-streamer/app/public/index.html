@@ -53,6 +53,17 @@
         <div id="progText" class="muted">Press Go Live to start the broadcast.</div>
       </div>
 
+      <div class="card preview-card">
+        <div class="row between"><h2>Preview</h2><span class="muted small pv-src"></span></div>
+        <div class="pv-box hidden"><video playsinline muted></video></div>
+        <div class="row gap pv-ctl">
+          <button class="btn primary pv-start" type="button">Watch</button>
+          <button class="btn pv-mute hidden" type="button">Sound on</button>
+          <select class="pv-q"><option value="low">Low data (360p)</option><option value="full">Full quality</option></select>
+        </div>
+        <p class="muted small pv-msg">Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.</p>
+      </div>
+
       <div class="card" id="goCard">
         <label class="hidden" id="presetPickWrap">Client preset
           <select id="presetPick"><option value="">— none —</option></select>
@@ -107,6 +118,16 @@
 
     <!-- CHAT -->
     <section id="tab-chat" class="hidden">
+      <div class="card preview-card">
+        <div class="row between"><h2>Preview</h2><span class="muted small pv-src"></span></div>
+        <div class="pv-box hidden"><video playsinline muted></video></div>
+        <div class="row gap pv-ctl">
+          <button class="btn primary pv-start" type="button">Watch</button>
+          <button class="btn pv-mute hidden" type="button">Sound on</button>
+          <select class="pv-q"><option value="low">Low data (360p)</option><option value="full">Full quality</option></select>
+        </div>
+        <p class="muted small pv-msg">Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.</p>
+      </div>
       <div class="card hidden" id="featBar">
         <div class="row between"><h2>On screen now</h2><button class="btn danger" id="featHide">Hide</button></div>
         <div id="featText" class="small"></div>
@@ -381,6 +402,7 @@
   <div id="toast" class="toast hidden"></div>
 </div>
 
+<script src="vendor/hls.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

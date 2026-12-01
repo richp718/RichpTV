@@ -23,7 +23,12 @@ rtsp: yes
 rtspAddress: :8554
 protocols: [tcp]
 
-hls: no
+# Live preview in the control page (the app passes it through, with your login)
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowLatency
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
 webrtc: no
 
 # Hold a dropped YoloBox connection open a little longer on shaky hotspots
@@ -46,3 +51,5 @@ paths:
   # What the platforms get (made by the AUX33 app)
   program:
   program-vertical:
+  # Small copy for the preview on phones (made only while someone watches)
+  preview:

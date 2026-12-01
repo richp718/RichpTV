@@ -111,3 +111,11 @@ h3.sub { font-size: 14px; margin: 14px 0 4px; }
 .chat-form select { width: auto; flex: none; }
 .chat-form input { flex: 1; min-width: 0; }
 .chat-form .btn { margin: 5px 0 0; }
+
+.pv-box { margin: 6px -4px 4px; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+.pv-box video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+.pv-ctl select { width: auto; flex: 1; margin-top: 6px; }
+.pv-ctl { flex-wrap: nowrap; }
+.pv-ctl .btn { padding: 10px 12px; flex: none; }
+.pv-ctl select { min-width: 0; padding: 10px; }
+#tab-chat .preview-card .pv-msg { margin: 6px 0 0; }

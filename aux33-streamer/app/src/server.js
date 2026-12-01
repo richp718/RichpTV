@@ -16,6 +16,7 @@ import * as chat from './chat.js';
 import * as youtube from './youtube.js';
 import * as facebook from './facebook.js';
 import * as conns from './connections.js';
+import * as preview from './preview.js';
 import { ensureSlates, setCustomSlate, resetSlate, slateFile } from './slate.js';
 import { log, warn } from './log.js';
 
@@ -317,6 +318,14 @@ async function api(req, res, url, p, m) {
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 
+  // ----- live preview -----
+  if (p === '/api/preview/start' && m === 'POST') {
+    const b = await json(req);
+    try { return send(res, 200, await preview.start(b.quality === 'full' ? 'full' : 'low', engine.programActive())); }
+    catch (e) { return send(res, 503, { error: e.message }); }
+  }
+  if (p.startsWith('/api/preview/hls/') && m === 'GET') return preview.proxy(req, res, p.slice('/api/preview/hls/'.length), url.search.slice(1));
+
   // ----- chat -----
   if (p === '/api/chat' && m === 'GET') {
     return send(res, 200, { messages: chat.list(Number(url.searchParams.get('since')) || 0), state: chat.state(), featured: engine.featuredMessage(), overlayUrl: `/overlay?k=${overlayKey}` });
@@ -454,4 +463,6 @@ http.createServer((req, res) => {
   handle(req, res).catch((e) => { warn('request failed', req.url, e.message); if (!res.headersSent) send(res, 500, { error: e.message }); });
 }).listen(config.port, () => log(`AUX33 Streamer control page listening on ${config.port}`));
 engine.startMonitor();
+// switch on browser video in the media server as soon as it answers
+const hlsTimer = setInterval(async () => { if (await preview.ensureHls()) clearInterval(hlsTimer); }, 5000);
 engine.resume();
