@@ -128,23 +128,61 @@ export async function run(recordingFile, { marks = [] } = {}) {
     // 2) score
     set('working', 82, 'Finding the best moments…');
     const loud = await loudnessPerSecond(recordingFile);
-    const moments = findMoments(segments, loud, { target: a.shortLength, count: a.shortsCount, marks });
-    // 3) render
-    const results = [];
-    for (let i = 0; i < moments.length; i++) {
-      const m = moments[i];
-      set('working', 85 + Math.round((i / moments.length) * 15), `Making short ${i + 1} of ${moments.length}…`);
-      const from = Math.max(0, m.start - 0.3); const length = m.end - from + 0.5;
-      const file = `${String(i + 1).padStart(2, '0')} ${safe(m.text.split(/\s+/).slice(0, 6).join(' '))}.mp4`;
-      await ai.renderCaptioned(recordingFile, path.join(dir, file), ai.buildAss(segments, { offset: from, until: length }), { from, length });
-      results.push({ rank: i + 1, file, start: m.start, end: m.end, score: m.score, reasons: m.reasons, text: m.text });
+    // keep plenty of candidates so you can pick your own; make the top few straight away
+    const moments = findMoments(segments, loud, { target: a.shortLength, count: Math.max(15, a.shortsCount * 3), marks });
+    fs.writeFileSync(path.join(dir, 'segments.json'), JSON.stringify(segments));
+    const results = moments.map((m, i) => ({ rank: i + 1, file: null, start: m.start, end: m.end, score: m.score, reasons: m.reasons, text: m.text }));
+    const saveJson = () => fs.writeFileSync(path.join(dir, 'shorts.json'), JSON.stringify({ recording: path.basename(recordingFile), made: Date.now(), shorts: results }, null, 2));
+    saveJson();
+    // 3) render the top ones
+    const top = results.slice(0, a.shortsCount);
+    for (let i = 0; i < top.length; i++) {
+      set('working', 85 + Math.round((i / top.length) * 15), `Making short ${i + 1} of ${top.length}…`);
+      top[i].file = await renderOne(recordingFile, dir, top[i], segments);
+      saveJson();
     }
-    fs.writeFileSync(path.join(dir, 'shorts.json'), JSON.stringify({ recording: path.basename(recordingFile), made: Date.now(), shorts: results }, null, 2));
-    set('done', 100, results.length ? `${results.length} shorts ready` : 'No good moments with speech were found');
-    log(`best moments done for ${name}: ${results.length} shorts`);
+    set('done', 100, results.length ? `${top.length} shorts made, ${results.length - top.length} more moments to pick from` : 'No good moments with speech were found');
+    log(`best moments done for ${name}: ${top.length} shorts, ${results.length} moments`);
   } catch (e) {
     set('failed', 0, e.message);
     warn('best moments failed', name, e.message);
+  }
+}
+
+async function renderOne(recordingFile, dir, m, segments) {
+  const from = Math.max(0, m.start - 0.3); const length = m.end - from + 0.5;
+  const file = `${String(m.rank).padStart(2, '0')} ${safe(m.text.split(/\s+/).slice(0, 6).join(' '))}${m.edited ? ' (edit ' + Date.now().toString().slice(-4) + ')' : ''}.mp4`;
+  await ai.renderCaptioned(recordingFile, path.join(dir, file), ai.buildAss(segments, { offset: from, until: length }), { from, length });
+  return file;
+}
+
+// Make (or re-make) one moment as a short, optionally with your own start/end (seconds into the recording).
+export async function makeShort(folder, rank, { start, end } = {}) {
+  const dir = path.join(shortsDir, folder);
+  if (!/^[^/\\]+$/.test(folder) || !fs.existsSync(path.join(dir, 'shorts.json'))) throw new Error('Not found');
+  const j = JSON.parse(fs.readFileSync(path.join(dir, 'shorts.json'), 'utf8'));
+  const m = j.shorts.find((x) => x.rank === Number(rank));
+  if (!m) throw new Error('Moment not found');
+  const recordingFile = path.join(paths.finishedDir, j.recording);
+  if (!fs.existsSync(recordingFile)) throw new Error('The original recording was deleted, so this short cannot be made.');
+  let segments = [];
+  try { segments = JSON.parse(fs.readFileSync(path.join(dir, 'segments.json'), 'utf8')); } catch { /* older run: no captions source */ }
+  if (Number.isFinite(start) && Number.isFinite(end) && end - start >= 3) { m.start = Math.max(0, start); m.end = end; m.edited = true; }
+  const key = `${folder}#${m.rank}`;
+  if (jobs.get(key)?.state === 'working') return;
+  jobs.set(key, { state: 'working', progress: 50, note: 'Making the short…' });
+  try {
+    const old = m.file;
+    m.file = await renderOne(recordingFile, dir, m, segments);
+    if (old && old !== m.file) { try { fs.unlinkSync(path.join(dir, old)); } catch { /* gone */ } }
+    // re-read in case another short finished meanwhile, then save
+    const fresh = JSON.parse(fs.readFileSync(path.join(dir, 'shorts.json'), 'utf8'));
+    fresh.shorts = fresh.shorts.map((x) => (x.rank === m.rank ? m : x));
+    fs.writeFileSync(path.join(dir, 'shorts.json'), JSON.stringify(fresh, null, 2));
+    jobs.set(key, { state: 'done', progress: 100, note: 'Short ready' });
+  } catch (e) {
+    jobs.set(key, { state: 'failed', progress: 0, note: e.message });
+    throw e;
   }
 }
 
@@ -162,7 +200,9 @@ export function list() {
   return dirs.map((d) => {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(shortsDir, d, 'shorts.json'), 'utf8'));
-      j.shorts = j.shorts.filter((x) => fs.existsSync(path.join(shortsDir, d, x.file)));
+      // a deleted short becomes a moment you can make again
+      j.shorts = j.shorts.map((x) => (x.file && !fs.existsSync(path.join(shortsDir, d, x.file)) ? { ...x, file: null } : x));
+      j.shorts.forEach((x) => { const jb = jobs.get(`${d}#${x.rank}`); if (jb?.state === 'working') x.working = true; });
       return { folder: d, ...j };
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.made - a.made);

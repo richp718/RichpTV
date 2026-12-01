@@ -9,6 +9,13 @@ AUX33 turns your streams into captioned vertical shorts for YouTube Shorts, Reel
 | Transcript | Every "best moments" run also saves the full transcript (`.txt`) and subtitles (`.srt`) |
 | Logo | Optional logo in the top-right corner of every short (Settings → AI clips) |
 
+### Pick your own moments
+Recordings → **Best moments** lists up to 15 ranked moments per event; the top few are already
+made into shorts. For each one:
+- **Watch** — plays the finished short, or (if not made yet) that part of the recording.
+- **Start / End −5s +5s** — nudge where it begins and ends, then **Make short with these times**.
+- **Make short**, **Download**, **Post** (YouTube Shorts / Facebook Reels), **Delete** (you can make it again later).
+
 Caption style: short phrases in bold white with a black outline, the word being spoken in gold.
 No wipes, zooms or bouncing — clean cuts.
 

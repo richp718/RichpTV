@@ -119,3 +119,17 @@ h3.sub { font-size: 14px; margin: 14px 0 4px; }
 .pv-ctl .btn { padding: 10px 12px; flex: none; }
 .pv-ctl select { min-width: 0; padding: 10px; }
 #tab-chat .preview-card .pv-msg { margin: 6px 0 0; }
+
+.moment { padding: 10px 0; border-top: 1px solid var(--line); }
+.short-group .moment:first-of-type { border-top: 0; }
+.moment .info { overflow-wrap: anywhere; font-size: 14px; }
+.moment .tag { font-size: 11px; margin: 0 4px; }
+.mbtns .btn, .mplayer .btn { margin: 6px 0 0; font-size: 13px; padding: 8px 10px; }
+.short-group .moment.extra { display: none; }
+.short-group.expanded .moment.extra { display: block; }
+.more-btn { font-size: 14px; }
+.mplayer { margin-top: 8px; }
+.mplayer video { width: 100%; max-height: 50vh; background: #000; border-radius: 10px; display: block; }
+.mplayer video.tall { width: auto; max-width: 100%; height: 50vh; margin: 0 auto; }
+.trim { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.trim span { margin-left: 4px; }

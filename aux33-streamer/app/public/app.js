@@ -583,23 +583,106 @@ $('#updBtn').addEventListener('click', tryDo(async () => {
 
 // ---------- AI shorts ----------
 function renderShorts(r) {
-  const jobs = Object.entries(r.shortsJobs || {});
+  const jobs = Object.entries(r.shortsJobs || {}).filter(([k]) => !k.includes('#'));
   const working = jobs.filter(([, j]) => j.state === 'working');
   const failed = jobs.filter(([, j]) => j.state === 'failed');
+  // keep any open player / expanded list while refreshing
+  const open = $('#shortsList .moment .mplayer:not(.hidden)')?.closest('.moment')?.dataset.key;
+  const expanded = new Set($$('#shortsList .short-group.expanded').map((g) => g.dataset.folder));
   let html = working.map(([name, j]) => `<div class="item"><div class="info"><b>${esc(name)}</b>
     <div class="muted small">${esc(j.note)}</div><div class="meter"><div style="width:${j.progress}%"></div></div></div></div>`).join('');
-  html += failed.map(([name, j]) => `<div class="item"><div class="info"><b>${esc(name)}</b><div class="small status-failed">${esc(j.note)}</div></div></div>`).join('');
-  html += (r.shorts || []).map((g) => `<div class="short-group"><div class="muted small"><b>${esc(g.recording.replace(/\.mp4$/, ''))}</b> · ${dateTime12(g.made)}
+  html += failed.map(([name, j]) => `<div class="item"><div class="info"><b>${esc(name)}</b><div class="small status-failed">${esc(j.note)}</div>
+    <div class="muted small">Tap "Best moments" on the recording below to try again.</div></div></div>`).join('');
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  html += (r.shorts || []).map((g) => {
+    const rec = `/api/recordings/finished/${encodeURIComponent(g.recording)}`;
+    const rows = g.shorts.map((x, i) => {
+      const key = `${g.folder}#${x.rank}`;
+      const made = !!x.file;
+      return `<div class="moment${i >= 5 ? ' extra' : ''}" data-key="${esc(key)}" data-folder="${esc(g.folder)}" data-rank="${x.rank}"
+          data-start="${x.start}" data-end="${x.end}" data-rec="${esc(rec)}" data-file="${made ? esc(`/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}`) : ''}">
+        <div class="info"><b>#${x.rank}</b> ${made ? '<span class="tag live">Short made</span>' : ''}${x.working ? '<span class="tag slate">Making…</span>' : ''}
+          <span class="muted small">${mmss(x.start)}–${mmss(x.end)} (${Math.round(x.end - x.start)}s) · score ${x.score}${x.reasons.length ? ' · ' + esc(x.reasons.join(', ')) : ''}</span>
+          <div class="small">“${esc(x.text.length > 200 ? x.text.slice(0, 197) + '…' : x.text)}”</div></div>
+        <div class="row gap mbtns">
+          <button class="btn" data-mwatch>Watch</button>
+          ${made ? `<a class="btn" href="/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}?download=1">Download</a>
+            <button class="btn" data-post='${esc(JSON.stringify({ kind: 'shorts', folder: g.folder, file: x.file, title: x.text.split(/[.?!]/)[0].slice(0, 80) }))}'>Post</button>
+            <button class="btn danger" data-mdel>Delete</button>`
+            : `<button class="btn primary" data-mmake ${x.working ? 'disabled' : ''}>Make short</button>`}
+        </div>
+        <div class="mplayer hidden"></div>
+      </div>`;
+    }).join('');
+    const more = g.shorts.length > 5 ? `<button class="btn wide more-btn" data-more>${expanded.has(g.folder) ? 'Show fewer' : `Show ${g.shorts.length - 5} more moments`}</button>` : '';
+    return `<div class="short-group${expanded.has(g.folder) ? ' expanded' : ''}" data-folder="${esc(g.folder)}"><div class="muted small"><b>${esc(g.recording.replace(/\.mp4$/, ''))}</b> · ${dateTime12(g.made)}
       · <a href="/api/shorts/${encodeURIComponent(g.folder)}/transcript.txt?download=1">transcript</a>
       · <a href="/api/shorts/${encodeURIComponent(g.folder)}/transcript.srt?download=1">subtitles (.srt)</a></div>
-    ${g.shorts.map((x) => `<div class="item"><div class="info"><b>#${x.rank}</b> <span class="muted small">${Math.round(x.end - x.start)}s · score ${x.score}${x.reasons.length ? ' · ' + esc(x.reasons.join(', ')) : ''}</span>
-      <div class="small">“${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)}”</div></div>
-      <a class="btn" href="/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}?download=1">Download</a>
-      <button class="btn" data-post='${esc(JSON.stringify({ kind: 'shorts', folder: g.folder, file: x.file, title: x.text.split(/[.?!]/)[0].slice(0, 80) }))}'>Post</button></div>`).join('') || '<p class="muted small">No good moments with speech were found.</p>'}
-    </div>`).join('');
+      ${rows || '<p class="muted small">No good moments with speech were found.</p>'}${more}</div>`;
+  }).join('');
   $('#shortsList').innerHTML = html || '<p class="muted small">None yet. They appear here after an event ends.</p>';
-  if (working.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
+  if (open) { const m = $$('#shortsList .moment').find((x) => x.dataset.key === open); if (m) openMoment(m); }
+  const busy = working.length || (r.shorts || []).some((g) => g.shorts.some((x) => x.working));
+  if (busy) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
 }
+
+// Watch a moment: the finished short if it exists, otherwise that part of the recording, with trim buttons.
+function openMoment(m) {
+  $$('#shortsList .mplayer').forEach((p) => { if (p.closest('.moment') !== m) { p.innerHTML = ''; p.classList.add('hidden'); } });
+  const p = m.querySelector('.mplayer');
+  p.classList.remove('hidden');
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const draw = (showRecording) => {
+    const s = Number(m.dataset.start); const e = Number(m.dataset.end);
+    const file = m.dataset.file && !showRecording;
+    p.innerHTML = `<video controls playsinline class="${file ? 'tall' : ''}" src="${file ? m.dataset.file : `${m.dataset.rec}#t=${s.toFixed(1)},${e.toFixed(1)}`}"></video>
+      <div class="small muted">${file ? 'The finished short.' : `This part of the recording: ${mmss(s)} – ${mmss(e)} (${Math.round(e - s)}s).`}</div>
+      <div class="trim">
+        <span>Start</span><button class="btn" data-trim="start:-5">−5s</button><button class="btn" data-trim="start:5">+5s</button>
+        <span>End</span><button class="btn" data-trim="end:-5">−5s</button><button class="btn" data-trim="end:5">+5s</button>
+      </div>
+      <div class="row gap">
+        ${file ? '<button class="btn" data-showrec>Adjust the times</button>' : `<button class="btn primary" data-mmake>${m.dataset.file ? 'Re-make with these times' : 'Make short with these times'}</button>`}
+        <button class="btn" data-mclose>Close</button>
+      </div>`;
+    p.querySelector('.trim').classList.toggle('hidden', !!file);
+    const v = p.querySelector('video');
+    v.play().catch(() => {});
+  };
+  draw(false);
+  p.onclick = (ev) => {
+    const t = ev.target.dataset;
+    if (t.trim !== undefined) {
+      const [which, d] = t.trim.split(':');
+      let s = Number(m.dataset.start); let e = Number(m.dataset.end);
+      if (which === 'start') s = Math.max(0, Math.min(e - 5, s + Number(d))); else e = Math.max(s + 5, e + Number(d));
+      m.dataset.start = s; m.dataset.end = e; m.dataset.edited = '1';
+      draw(true);
+    }
+    if (t.showrec !== undefined) draw(true);
+    if (t.mclose !== undefined) { p.innerHTML = ''; p.classList.add('hidden'); }
+  };
+}
+
+$('#shortsList').addEventListener('click', tryDo(async (e) => {
+  const m = e.target.closest('.moment');
+  if (e.target.dataset.more !== undefined) { e.target.closest('.short-group').classList.toggle('expanded'); loadRecordings(); return; }
+  if (!m) return;
+  if (e.target.dataset.mwatch !== undefined) openMoment(m);
+  if (e.target.dataset.mmake !== undefined) {
+    e.target.disabled = true; e.target.textContent = 'Making…';
+    await call('POST', '/api/shorts/make', { folder: m.dataset.folder, rank: Number(m.dataset.rank),
+      ...(m.dataset.edited ? { start: Number(m.dataset.start), end: Number(m.dataset.end) } : {}) });
+    toast('Making the short — it appears here in a minute or two');
+    setTimeout(() => loadRecordings().catch(() => {}), 1500);
+  }
+  if (e.target.dataset.mdel !== undefined) {
+    if (!confirm('Delete this short? (You can make it again later.)')) return;
+    await call('DELETE', m.dataset.file);
+    loadRecordings();
+  }
+}));
+
 $('#tab-rec').addEventListener('click', tryDo(async (e) => {
   const f = e.target.dataset.hl;
   if (!f) return;

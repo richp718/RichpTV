@@ -390,6 +390,11 @@ async function api(req, res, url, p, m) {
     if (!fs.existsSync(ai.logoPath())) return send(res, 404, { error: 'none' });
     return sendFile(req, res, ai.logoPath(), { type: 'image/png' });
   }
+  if (p === '/api/shorts/make' && m === 'POST') {
+    const b = await json(req);
+    highlights.makeShort(String(b.folder || ''), b.rank, { start: Number(b.start), end: Number(b.end) }).catch((e) => warn('make short failed:', e.message));
+    return send(res, 200, { ok: true });
+  }
   if ((mm = /^\/api\/shorts\/([^/]+)\/([^/]+)$/.exec(p))) {
     const file = highlights.resolveFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
     if (!file) return send(res, 404, { error: 'Not found' });

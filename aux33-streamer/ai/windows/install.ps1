@@ -22,7 +22,7 @@ if (-not (Test-Path $venvPy)) {
   Write-Host "Installing the speech software (5-10 minutes, one time)..." -ForegroundColor Cyan
   & py -3.12 -m venv (Join-Path $Home2 'venv')
   & $venvPy -m pip install --upgrade pip
-  & $venvPy -m pip install faster-whisper==1.2.1 nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*'
+  & $venvPy -m pip install faster-whisper==1.2.1 'av==14.2.0' nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*'
 }
 
 # 3) The helper program itself (always the newest)
