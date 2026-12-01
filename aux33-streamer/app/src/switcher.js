@@ -103,7 +103,7 @@ export class Switcher extends EventEmitter {
       '-thread_queue_size', '256',
       '-f', 's16le', '-ar', String(AUDIO_RATE), '-ac', '2', '-i', 'pipe:3',
       '-map', '0:v', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', config.encoderPreset, '-profile:v', 'high', '-pix_fmt', 'yuv420p',
       '-b:v', `${o.kbps}k`, '-maxrate', `${o.kbps}k`, '-bufsize', `${o.kbps * 2}k`,
       '-g', String(o.fps * 2), '-keyint_min', String(o.fps * 2), '-sc_threshold', '0',
       // constant bitrate, so platforms see a steady stream even while the (static) slate is showing

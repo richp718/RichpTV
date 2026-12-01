@@ -291,7 +291,8 @@ function renderSetup() {
   $('#sKey').textContent = setup.streamKey;
   $('#sSrtV').textContent = setup.srtVerticalUrl;
   $('#sRtmpV').textContent = setup.rtmpVerticalServer;
-  $('#nUrl').textContent = setup.nasUrl;
+  $('#nasCard').classList.toggle('hidden', !setup.nasUrl); // running on the NAS itself: nothing to copy
+  $('#nUrl').textContent = setup.nasUrl || '';
   $('#nUser').textContent = setup.nasUser;
   $('#nPw').textContent = setup.nasPassword;
 }

@@ -23,6 +23,8 @@ Stage 4 (AI shorts / "Clip that"), Stage 5 (overlays, scheduling, stats, client 
 
 ---
 
+> **Want to try it free first?** Run it on your Synology NAS at home: see [synology/README.md](synology/README.md).
+
 ## 1. Set up the server (one time, about 15 minutes, no typing commands)
 
 ### Pick a server

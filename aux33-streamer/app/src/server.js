@@ -17,7 +17,6 @@ const COOKIE = 'aux33';
 const SESSION_DAYS = 30;
 
 if (!config.adminPassword) { console.error('ADMIN_PASSWORD is not set in .env'); process.exit(1); }
-if (!config.ingestKey) { console.error('INGEST_KEY is not set in .env'); process.exit(1); }
 
 // ---------- login ----------
 const signKey = crypto.createHash('sha256').update(config.internalSecret + '|' + config.adminPassword).digest();
@@ -41,6 +40,8 @@ function samePassword(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 const failedLogins = new Map(); // ip -> [times]
+// Cookies are marked secure when the page is opened over HTTPS (the cloud server). A home NAS uses plain http.
+const secureFlag = (req) => (req.headers['x-forwarded-proto'] === 'https' ? ' Secure;' : '');
 function clientIp(req) { return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress; }
 
 // ---------- helpers ----------
@@ -101,16 +102,19 @@ function publicSettings() {
   };
 }
 
-function setupInfo() {
-  const host = config.publicIp;
+function setupInfo(req) {
+  // On a home NAS there is no fixed address: use the one the page was opened with.
+  const seen = (req.headers.host || 'localhost').replace(/:\d+$/, '');
+  const host = config.publicIp || seen;
+  const page = config.publicHost ? `https://${config.publicHost}` : `http://${req.headers.host}`;
   return {
     srtUrl: `srt://${host}:8890?streamid=publish:${streams.live()}`,
     srtVerticalUrl: `srt://${host}:8890?streamid=publish:${streams.vertical()}`,
     rtmpServer: `rtmp://${host}:1935/live`,
     rtmpVerticalServer: `rtmp://${host}:1935/vertical`,
     streamKey: config.ingestKey,
-    controlPage: `https://${config.publicHost}`,
-    nasUrl: `https://${config.publicHost}/nas/`,
+    controlPage: page,
+    nasUrl: config.nasPassword && config.publicHost ? `https://${config.publicHost}/nas/` : null,
     nasUser: config.nasUser,
     nasPassword: config.nasPassword,
   };
@@ -153,10 +157,10 @@ async function handle(req, res) {
       return send(res, 401, { error: 'Wrong password.' });
     }
     failedLogins.delete(ip);
-    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=${makeToken()}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=${makeToken()}; Path=/; HttpOnly;${secureFlag(req)} SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
   }
   if (p === '/api/logout' && m === 'POST') {
-    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly;${secureFlag(req)} SameSite=Lax; Max-Age=0` });
   }
 
   if (p.startsWith('/api/')) {
@@ -173,7 +177,7 @@ async function api(req, res, url, p, m) {
   let mm;
   if (p === '/api/status' && m === 'GET') return send(res, 200, engine.status());
   if (p === '/api/settings' && m === 'GET') return send(res, 200, publicSettings());
-  if (p === '/api/setup' && m === 'GET') return send(res, 200, setupInfo());
+  if (p === '/api/setup' && m === 'GET') return send(res, 200, setupInfo(req));
 
   if (p === '/api/settings' && m === 'PUT') {
     const b = await json(req);

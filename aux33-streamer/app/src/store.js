@@ -1,11 +1,11 @@
 // Saves the user's settings (destinations, alerts, quality...) to /data/settings.json.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { paths } from './config.js';
+import { config, paths } from './config.js';
 
 const defaults = () => ({
   destinations: [],
-  quality: '1080p30',            // 1080p30 | 1080p60 | 720p30 | 720p60
+  quality: config.defaultQuality, // 1080p30 | 1080p60 | 720p30 | 720p60
   backupSlate: true,             // false = pure pass-through, no slate
   slateAfterSeconds: 2,          // how long to freeze the last frame before showing the slate
   verticalSource: 'crop',        // crop = cut 9:16 from the main feed, separate = YoloBox sends its own vertical feed

@@ -1,18 +1,39 @@
 // Settings that come from the server's .env file (set once at install time).
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
 const env = process.env;
+const dataDir = env.DATA_DIR || '/data';
+
+// Secrets not given in the settings are made up on first start and remembered in /data/secrets.json
+// (so the Synology version only needs a password).
+function secret(name, make) {
+  if (env[name]) return env[name];
+  const file = path.join(dataDir, 'secrets.json');
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first start */ }
+  if (!saved[name]) {
+    saved[name] = make();
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(saved, null, 2), { mode: 0o600 });
+  }
+  return saved[name];
+}
+const randomText = (n) => crypto.randomBytes(n * 2).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, n);
 
 export const config = {
   port: Number(env.PORT || 8080),
-  dataDir: env.DATA_DIR || '/data',
+  dataDir,
   recordingsDir: env.RECORDINGS_DIR || '/recordings',
   adminPassword: env.ADMIN_PASSWORD || '',
-  ingestKey: env.INGEST_KEY || '',
-  internalSecret: env.INTERNAL_SECRET || crypto.randomBytes(16).toString('hex'),
-  publicHost: env.PUBLIC_HOST || 'localhost',
-  publicIp: env.PUBLIC_IP || env.PUBLIC_HOST || 'localhost',
+  ingestKey: secret('INGEST_KEY', () => randomText(16)),
+  internalSecret: secret('INTERNAL_SECRET', () => randomText(40)),
+  // Leave PUBLIC_HOST / PUBLIC_IP empty on a home NAS: the address you open the page with is used.
+  publicHost: env.PUBLIC_HOST || '',
+  publicIp: env.PUBLIC_IP || env.PUBLIC_HOST || '',
+  encoderPreset: env.ENCODER_PRESET || 'veryfast',
+  defaultQuality: env.DEFAULT_QUALITY || '1080p30',
   mediamtxHost: env.MEDIAMTX_HOST || 'mediamtx',
   mediamtxApi: env.MEDIAMTX_API || 'http://mediamtx:9997',
   ffmpeg: env.FFMPEG_PATH || 'ffmpeg',
