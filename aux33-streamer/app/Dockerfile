@@ -9,9 +9,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-COPY package.json ./
+COPY package.json Dockerfile ./
 COPY src ./src
 COPY public ./public
 ENV NODE_ENV=production
 EXPOSE 8080
-CMD ["node", "src/server.js"]
+CMD ["node", "src/launch.js"]

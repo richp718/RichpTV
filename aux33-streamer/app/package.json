@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "description": "AUX33 Streamer control app: multistreaming, backup slate, recording, alerts",
-  "main": "src/server.js",
+  "main": "src/launch.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/launch.js"
   },
   "engines": { "node": ">=20" }
 }

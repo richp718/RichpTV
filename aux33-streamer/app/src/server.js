@@ -9,6 +9,7 @@ import * as store from './store.js';
 import * as engine from './engine.js';
 import * as rec from './recordings.js';
 import * as alerts from './alerts.js';
+import * as updater from './update.js';
 import { ensureSlates, setCustomSlate, resetSlate, slateFile } from './slate.js';
 import { log, warn } from './log.js';
 
@@ -189,6 +190,16 @@ async function api(req, res, url, p, m) {
   let mm;
   if (p === '/api/status' && m === 'GET') return send(res, 200, engine.status());
   if (p === '/api/settings' && m === 'GET') return send(res, 200, publicSettings());
+  if (p === '/api/update' && m === 'GET') return send(res, 200, await updater.check());
+  if (p === '/api/update' && m === 'POST') {
+    if (store.get().live) return send(res, 409, { error: 'Update after the event — you are live right now.' });
+    try {
+      const r = await updater.apply();
+      send(res, 200, r);
+      setTimeout(() => process.exit(0), 800); // the NAS/server starts it again with the new code
+      return;
+    } catch (e) { return send(res, 500, { error: e.message }); }
+  }
   if (p === '/api/setup' && m === 'GET') return send(res, 200, setupInfo(req));
 
   if (p === '/api/settings' && m === 'PUT') {

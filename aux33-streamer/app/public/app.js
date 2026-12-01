@@ -67,6 +67,7 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
   if (b.dataset.tab === 'rec') loadRecordings();
   if (b.dataset.tab === 'plan') loadVideos().catch(() => {});
+  if (b.dataset.tab === 'set') checkUpdate();
 }));
 
 // ---------- live tab ----------
@@ -527,4 +528,32 @@ $('#addrForm').addEventListener('submit', tryDo(async (e) => {
   settings = await call('PUT', '/api/settings', { publicAddress: $('#sAddr').value });
   setup = await call('GET', '/api/setup');
   renderSetup(); renderAll(); toast('Saved — update the address on the YoloBox too');
+}));
+
+// ---------- software update ----------
+async function checkUpdate() {
+  try {
+    const u = await call('GET', '/api/update');
+    if (!u.latest) { $('#updText').textContent = 'Could not check for updates (no internet?).'; return; }
+    const when = dateTime12(new Date(u.latest.date).getTime());
+    $('#updText').textContent = u.available
+      ? `Update available: "${u.latest.message}" (${when}).`
+      : `You're up to date (${when}).`;
+    $('#updBtn').classList.toggle('hidden', !u.available);
+  } catch { $('#updText').textContent = 'Could not check for updates.'; }
+}
+$('#updBtn').addEventListener('click', tryDo(async () => {
+  if (!confirm('Update AUX33 now? It restarts for about 30 seconds.')) return;
+  $('#updBtn').disabled = true;
+  $('#updText').textContent = 'Downloading the update…';
+  try {
+    const r = await call('POST', '/api/update');
+    $('#updText').textContent = 'Restarting… this page reloads by itself.' + (r.needsRebuild ? ' Note: this update also needs Build in Container Manager for everything to work.' : '');
+    const t0 = Date.now();
+    const wait = async () => {
+      try { const x = await fetch('/api/status'); if (x.status === 200 || x.status === 401) { if (Date.now() - t0 > 4000) return location.reload(); } } catch { /* still restarting */ }
+      setTimeout(wait, 2000);
+    };
+    setTimeout(wait, 3000);
+  } finally { $('#updBtn').disabled = false; }
 }));
