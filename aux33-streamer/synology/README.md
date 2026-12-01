@@ -84,23 +84,29 @@ Follow **[VENUE.md](VENUE.md)** — about 20 minutes, all clicks.
 
 ## Updating to a new version
 
-Your settings, stream keys and recordings are kept.
+**Control page → Settings → Software update → Update now.** That's it: about 30 seconds,
+and your settings, keys and recordings are kept. (You can't update while live.)
 
+Rarely, an update also needs new system software; the page will say
+"this update also needs Build in Container Manager". Then: **Container Manager → Project →
+aux33 → Action → Build**, then **Start**.
+
+### One-time manual update (only if Settings has no "Software update" section yet)
 1. Download the ZIP again (same link as Step 1) and unzip it.
-2. **File Station → docker → aux33-streamer** → **Upload → Upload - Overwrite**, and upload
-   the **app** folder from the new ZIP (only the `app` folder — leave `synology` alone, it
-   holds your password, settings and recordings).
-3. **Container Manager → Project → aux33 → Action → Stop**.
-4. **Action → Edit** (the YAML text). If these lines aren't there yet, add them under
-   `- "8033:8080"        # control page` with the same spacing:
-   ```
-       devices:
-         - /dev/dri:/dev/dri
-   ```
-   Click **Save**.
-5. **Action → Build**, then **Action → Start**. (Build takes a few minutes.)
+2. **File Station → docker → aux33-streamer** → upload the **app** folder from the ZIP and
+   choose **Overwrite** (leave the `synology` folder alone — it holds your password,
+   settings and recordings).
+3. **Container Manager → Project → aux33 → Action → Build**, then **Action → Start**.
 
-### After updating to this version (Batch 1)
+### Using the NAS video chip for 1080p (optional)
+Add these two lines to the project settings (Container Manager → project **aux33** → stop it →
+YAML / Edit, or open `docker/aux33-streamer/synology/docker-compose.yml` with the
+**Text Editor** package), directly under `- "8033:8080"`, with the same spacing:
+```
+    devices:
+      - /dev/dri:/dev/dri
+```
+Save, then **Build** and **Start**. Then:
 - **Settings → Broadcast:** the grey box tells you if the NAS video chip is in use
   ("hardware"). If it is, choose **1080p 30fps** and Save.
 - If the project won't start and mentions `/dev/dri`, remove the two `devices` lines again
