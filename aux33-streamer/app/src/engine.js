@@ -12,6 +12,8 @@ import { pathInfo, srtStats } from './mediamtx.js';
 import { rawSlate } from './slate.js';
 import * as alerts from './alerts.js';
 import * as rec from './recordings.js';
+import * as ai from './ai.js';
+import * as highlights from './highlights.js';
 import { log } from './log.js';
 
 const VERTICAL = { w: 720, h: 1280, kbps: 3500 };
@@ -152,6 +154,7 @@ export async function goLive(eventName, opts = {}) {
     st.videoFile = source === 'video' ? path.basename(opts.videoFile) : '';
     st.endWhenVideoEnds = opts.endWhenVideoEnds !== false;
     st.scheduleId = opts.scheduleId || null;
+    st.marks = [];
   });
   log(`GO LIVE: ${eventName || '(no name)'}${source === 'video' ? ' (playing ' + opts.videoFile + ')' : ''}`);
   await syncOutputs();
@@ -173,9 +176,16 @@ export async function end() {
   saveEvent(event);
   // join the recording in the background (can take a minute for long events)
   if (s.source === 'video') return; // nothing new was recorded: the video already exists
+  const marks = [...(s.marks || [])];
   rec.joinEvent({ name: event.name, from, to }).then((files) => {
-    event.files = files;
+    event.files = files.map((f) => f.file);
     saveEvent(event);
+    const main = files.find((f) => f.kind === 'live');
+    if (main && store.get().ai.autoHighlights) {
+      // your "Clip that" taps, as seconds into the finished recording
+      const rel = marks.map((m) => (m - main.start) / 1000).filter((x) => x >= 0);
+      highlights.run(path.join(paths.finishedDir, main.file), { marks: rel });
+    }
   });
 }
 
@@ -215,7 +225,20 @@ export function applyPreset(id) {
 export function clipThat(seconds) {
   const s = store.get();
   if (s.source === 'video' && s.live) throw new Error('Clips come from the venue recording. While a video is playing, cut clips from the video file instead.');
-  return rec.makeClip({ seconds: Math.min(300, Math.max(10, Number(seconds) || 60)), name: s.eventName });
+  if (s.live) store.update((st) => { st.marks = [...(st.marks || []), Date.now()]; });
+  return rec.makeClip({
+    seconds: Math.min(300, Math.max(10, Number(seconds) || 60)),
+    name: s.eventName,
+    onDone: (wide, tall) => {
+      if (!store.get().ai.captionClips) return;
+      const out = tall.replace(/ vertical\.mp4$/, ' vertical captions.mp4');
+      const label = path.basename(out);
+      rec.setJob(label, 'working');
+      ai.captionClip(wide, out)
+        .then((ok) => rec.setJob(label, ok ? 'done' : 'done: no speech'))
+        .catch((e) => { rec.setJob(label, 'failed: ' + e.message); log('captions failed:', e.message); });
+    },
+  });
 }
 
 // ---------- schedule ----------

@@ -33,6 +33,7 @@ export const config = {
   publicHost: env.PUBLIC_HOST || '',
   publicIp: env.PUBLIC_IP || env.PUBLIC_HOST || '',
   encoderPreset: env.ENCODER_PRESET || 'veryfast',
+  aiUrl: env.AI_URL || '',               // the built-in AI helper (speech to text), e.g. http://ai:8765
   hwEncoder: env.HW_ENCODER || 'auto', // auto = use the video chip if the container can see it, off = never
   defaultQuality: env.DEFAULT_QUALITY || '1080p30',
   mediamtxHost: env.MEDIAMTX_HOST || 'mediamtx',

@@ -77,6 +77,10 @@ Follow sections 2 and 3 of the main guide (`aux33-streamer/README.md`):
 - **Changing the password later:** Container Manager → Project → aux33 → **Stop** →
   **Edit** (YAML) → change it → **Save** → **Start**.
 
+## AI clips (captions + best moments)
+
+See **[../AI-CLIPS.md](../AI-CLIPS.md)** — works on the NAS for free, much faster with your RTX 3060 PC.
+
 ## Stream from venues to your NAS
 
 Your home upload (145 Mbps) is plenty, so the NAS can be your real event server.
@@ -84,12 +88,19 @@ Follow **[VENUE.md](VENUE.md)** — about 20 minutes, all clicks.
 
 ## Updating to a new version
 
-**Control page → Settings → Software update → Update now.** That's it: about 30 seconds,
-and your settings, keys and recordings are kept. (You can't update while live.)
+**Most updates: Control page → Settings → Software update → Update now.** About 30 seconds;
+settings, keys and recordings are kept. (Not possible while live.)
 
-Rarely, an update also needs new system software; the page will say
-"this update also needs Build in Container Manager". Then: **Container Manager → Project →
-aux33 → Action → Build**, then **Start**.
+**Bigger updates** (when I tell you, or the page says "needs the full update"):
+**Control Panel → Task Scheduler → AUX33 update → Run**, wait 5–15 minutes, then check
+`docker/aux33-streamer/update-log.txt` ends with **DONE**. (Set-up of that task: see below.)
+
+### Setting up the "AUX33 update" task (one time)
+Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script.
+General: name `AUX33 update`, user **root**, untick Enabled. Task Settings → Run command:
+```
+curl -fsSL https://raw.githubusercontent.com/richp718/RichpTV/claude/new-session-vhavih/aux33-streamer/synology/update-nas.sh | bash
+```
 
 ### One-time manual update (only if Settings has no "Software update" section yet)
 1. Download the ZIP again (same link as Step 1) and unzip it.

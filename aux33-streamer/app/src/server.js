@@ -10,6 +10,8 @@ import * as engine from './engine.js';
 import * as rec from './recordings.js';
 import * as alerts from './alerts.js';
 import * as updater from './update.js';
+import * as ai from './ai.js';
+import * as highlights from './highlights.js';
 import { ensureSlates, setCustomSlate, resetSlate, slateFile } from './slate.js';
 import { log, warn } from './log.js';
 
@@ -102,6 +104,7 @@ function publicSettings() {
     publicAddress: s.publicAddress,
     presets: s.presets,
     schedule: [...s.schedule].sort((a, b) => a.at - b.at),
+    ai: { ...s.ai, pcToken: s.ai.pcToken ? mask(s.ai.pcToken) : '', hasLogo: fs.existsSync(ai.logoPath()), builtInAvailable: !!config.aiUrl },
     alerts: { ...s.alerts, pushoverToken: s.alerts.pushoverToken ? mask(s.alerts.pushoverToken) : '' },
   };
 }
@@ -214,6 +217,14 @@ async function api(req, res, url, p, m) {
       if (b.slateAfterSeconds) st.slateAfterSeconds = Math.min(30, Math.max(1, Number(b.slateAfterSeconds) || 2));
       if (['crop', 'separate'].includes(b.verticalSource)) st.verticalSource = b.verticalSource;
       if (typeof b.publicAddress === 'string') st.publicAddress = b.publicAddress.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '');
+      if (b.ai) {
+        const a = b.ai;
+        for (const k of ['useBuiltIn', 'captionClips', 'autoHighlights', 'useLogo']) if (typeof a[k] === 'boolean') st.ai[k] = a[k];
+        if (typeof a.pcUrl === 'string') st.ai.pcUrl = a.pcUrl.trim();
+        if (typeof a.pcToken === 'string' && !a.pcToken.startsWith('••••')) st.ai.pcToken = a.pcToken.trim();
+        if (a.shortsCount) st.ai.shortsCount = Math.min(10, Math.max(1, Number(a.shortsCount) || 5));
+        if (a.shortLength) st.ai.shortLength = Math.min(90, Math.max(15, Number(a.shortLength) || 45));
+      }
       if (b.alerts) {
         const a = b.alerts;
         for (const k of ['ntfyTopic', 'ntfyServer', 'pushoverUser']) if (typeof a[k] === 'string') st.alerts[k] = a[k].trim();
@@ -291,6 +302,31 @@ async function api(req, res, url, p, m) {
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 
+  // ----- AI -----
+  if (p === '/api/ai/status' && m === 'GET') return send(res, 200, { helpers: await ai.status() });
+  if (p === '/api/ai/highlights' && m === 'POST') {
+    const b = await json(req);
+    const file = rec.resolve('finished', String(b.file || ''));
+    if (!file) return send(res, 404, { error: 'Recording not found' });
+    highlights.run(file);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/ai/logo' && m === 'POST') {
+    try { await ai.setLogo(await readBody(req, 20_000_000)); } catch { return send(res, 400, { error: 'That picture could not be read. Use a PNG (see-through background works best).' }); }
+    store.update((st) => { st.ai.useLogo = true; });
+    return send(res, 200, publicSettings());
+  }
+  if (p === '/api/ai/logo.png' && m === 'GET') {
+    if (!fs.existsSync(ai.logoPath())) return send(res, 404, { error: 'none' });
+    return sendFile(req, res, ai.logoPath(), { type: 'image/png' });
+  }
+  if ((mm = /^\/api\/shorts\/([^/]+)\/([^/]+)$/.exec(p))) {
+    const file = highlights.resolveFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
+    if (!file) return send(res, 404, { error: 'Not found' });
+    if (m === 'GET') return sendFile(req, res, file, { download: url.searchParams.has('download'), type: file.endsWith('.mp4') ? 'video/mp4' : 'text/plain; charset=utf-8' });
+    if (m === 'DELETE') { fs.unlinkSync(file); return send(res, 200, { ok: true }); }
+  }
+
   // ----- Clip that -----
   if (p === '/api/clip' && m === 'POST') {
     try { const file = await engine.clipThat((await json(req)).seconds); return send(res, 200, { ok: true, file }); }
@@ -327,6 +363,8 @@ async function api(req, res, url, p, m) {
     return send(res, 200, {
       finished: rec.finished(),
       clips: rec.clips(),
+      shorts: highlights.list(),
+      shortsJobs: highlights.jobStatus(),
       videos: rec.videos(),
       pieces: [...rec.pieces('live').map(strip).map((x) => ({ ...x, kind: 'live' })), ...rec.pieces('vertical').map(strip).map((x) => ({ ...x, kind: 'vertical' }))].sort((a, b) => b.start - a.start),
       events: engine.events().slice(0, 50),

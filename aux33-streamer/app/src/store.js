@@ -19,6 +19,17 @@ const defaults = () => ({
     onLowBitrate: true,
     onDestinationFail: true,
   },
+  ai: {
+    useBuiltIn: true,            // the helper running on the NAS / server
+    pcUrl: '',                   // the helper on the Windows PC, e.g. 192.168.1.20
+    pcToken: '',
+    captionClips: true,          // add captions to "Clip that" clips
+    autoHighlights: true,        // find the best moments after each event
+    shortsCount: 5,
+    shortLength: 45,             // seconds
+    useLogo: false,
+  },
+  marks: [],                     // times you tapped "Clip that" during the current event
   presets: [],                   // saved setups per client
   schedule: [],                  // streams that start by themselves
   publicAddress: '',             // e.g. richp.synology.me — used in the YoloBox addresses
@@ -39,7 +50,7 @@ export function load() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(paths.settings, 'utf8')); } catch { /* first run */ }
   const d = defaults();
-  state = { ...d, ...saved, alerts: { ...d.alerts, ...(saved.alerts || {}) } };
+  state = { ...d, ...saved, alerts: { ...d.alerts, ...(saved.alerts || {}) }, ai: { ...d.ai, ...(saved.ai || {}) } };
   save();
   return state;
 }

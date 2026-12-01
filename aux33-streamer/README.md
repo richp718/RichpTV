@@ -19,6 +19,7 @@ texts your phone if anything goes wrong.
 | Phone-friendly control page, password, HTTPS | ✅ (basic — Stage 2 adds presets, viewer counts) |
 | **Clip that** button — last 30/60/90 s as landscape + vertical clips | ✅ |
 | Client presets, scheduled streams, pre-recorded video played as live | ✅ |
+| **AI shorts**: captions on clips, best moments found after each event, transcripts (free, on the NAS or your RTX 3060 PC) — see [AI-CLIPS.md](AI-CLIPS.md) | ✅ |
 | Hardware (video chip) encoding on Intel machines like the Synology DS220+ | ✅ automatic, falls back to software |
 
 Coming next: Stage 2 (presets per client, viewer counts), Stage 3 (combined chat),

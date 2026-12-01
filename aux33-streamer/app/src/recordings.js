@@ -70,6 +70,7 @@ function dateLabel(ms) {
 
 const jobs = new Map(); // output file -> 'working' | 'done' | 'failed: ...'
 export function jobStatus() { return Object.fromEntries(jobs); }
+export function setJob(label, value) { jobs.set(label, value); }
 
 // Join every piece recorded between `from` and `to` (ms) into one MP4.
 export async function joinEvent({ name, from, to }) {
@@ -92,7 +93,7 @@ export async function joinEvent({ name, from, to }) {
       fs.renameSync(tmp, out);
       jobs.set(label, 'done');
       log(`recording saved: ${label} (${list.length} piece${list.length > 1 ? 's' : ''})`);
-      results.push(label);
+      results.push({ file: label, kind, start: list[0].start });
     } catch (e) {
       jobs.set(label, 'failed: ' + String(e.stderr || e.message).trim().split('\n').pop());
       warn('could not join recording', label, e.message);
@@ -124,7 +125,7 @@ export async function diskFree() {
 // ---------- "Clip that" ----------
 // Cuts the last N seconds out of the recording that is being made right now, as a landscape clip
 // and a vertical 9:16 clip (centre of the picture) ready for Shorts / Reels / TikTok.
-export async function makeClip({ seconds, name }) {
+export async function makeClip({ seconds, name, onDone }) {
   const end = Date.now() - 1500; // the recorder writes about a second behind
   const start = end - seconds * 1000;
   const list = pieces('live').filter((p) => p.modified >= start && p.start <= end && p.size > 50_000);
@@ -151,6 +152,7 @@ export async function makeClip({ seconds, name }) {
       fs.renameSync(tmpW, wide); fs.renameSync(tmpT, tall);
       jobs.set(label, 'done');
       log(`clip saved: ${label}`);
+      if (onDone) onDone(wide, tall);
     })
     .catch((e) => {
       jobs.set(label, 'failed: ' + String(e.stderr || e.message).trim().split('\n').pop());

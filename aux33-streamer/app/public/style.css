@@ -94,3 +94,6 @@ textarea { display: block; width: 100%; margin-top: 5px; padding: 12px; border-r
 .item .btn { margin: 0; font-size: 13px; padding: 8px 10px; }
 .status-waiting { color: var(--gold); } .status-started, .status-done { color: var(--green); } .status-failed, .status-missed, .status-skipped { color: var(--red); }
 #presetForm { margin-top: 10px; }
+
+.short-group { padding: 8px 0 4px; border-top: 1px solid var(--line); }
+.short-group:first-child { border-top: 0; }

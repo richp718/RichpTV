@@ -22,11 +22,22 @@ services:
       RECORDINGS_DIR: /recordings
       MEDIAMTX_HOST: mediamtx
       MEDIAMTX_API: http://mediamtx:9997
+      AI_URL: http://ai:8765
     volumes:
       - ./data:/data
       - ./recordings:/recordings
     depends_on:
       - mediamtx
+
+  # AI helper: speech to text for captions and "best moments" (free, runs on the processor)
+  ai:
+    build: ./ai
+    restart: unless-stopped
+    environment:
+      MODEL: "base.en"
+      THREADS: "2"
+    volumes:
+      - ./data/models:/models
 
   caddy:
     image: caddy:2.8.4

@@ -183,6 +183,11 @@
     <!-- RECORDINGS -->
     <section id="tab-rec" class="hidden">
       <div class="card">
+        <h2>Best moments (AI shorts)</h2>
+        <p class="muted small">After each event AUX33 listens to the recording and makes captioned vertical shorts of the best moments. You can also tap "Best moments" on any finished recording below.</p>
+        <div id="shortsList"></div>
+      </div>
+      <div class="card">
         <h2>Clips</h2>
         <div id="clipList"></div>
       </div>
@@ -255,6 +260,26 @@
         </div>
         <p class="muted small">Use a 1920×1080 PNG or JPG. The vertical version is made automatically.</p>
       </div>
+
+      <form class="card" id="aiForm">
+        <h2>AI clips</h2>
+        <div id="aiStatus" class="small muted">Checking the AI helpers…</div>
+        <label class="check"><input type="checkbox" id="aiCaptions"> Add captions to "Clip that" clips</label>
+        <label class="check"><input type="checkbox" id="aiAuto"> Find the best moments after each event</label>
+        <label>Shorts per event<input type="number" id="aiCount" min="1" max="10"></label>
+        <label>Short length (seconds)<input type="number" id="aiLen" min="15" max="90" step="5"></label>
+        <label class="check" id="aiBuiltInWrap"><input type="checkbox" id="aiBuiltIn"> Use the built-in helper (on this NAS / server — free, slower)</label>
+        <details class="small"><summary>Use the Windows PC with the RTX 3060 (free, much faster)</summary>
+          <p class="muted">Start "AUX33 AI helper" on the PC (see the guide), then type the PC's address here, e.g. 192.168.1.20</p>
+          <label>PC address<input id="aiPc" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20"></label>
+        </details>
+        <div class="row gap">
+          <label class="btn file">Upload logo for clips<input type="file" id="aiLogo" accept="image/png,image/jpeg"></label>
+          <label class="check"><input type="checkbox" id="aiUseLogo"> Show logo on clips</label>
+        </div>
+        <img id="aiLogoPrev" class="hidden" alt="logo" style="max-width:160px;margin-top:8px;background:#333;border-radius:6px;padding:6px">
+        <button class="btn primary" type="submit">Save</button>
+      </form>
 
       <form class="card" id="alertForm">
         <h2>Phone alerts</h2>

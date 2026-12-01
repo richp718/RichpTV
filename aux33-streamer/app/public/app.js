@@ -67,7 +67,7 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
   if (b.dataset.tab === 'rec') loadRecordings();
   if (b.dataset.tab === 'plan') loadVideos().catch(() => {});
-  if (b.dataset.tab === 'set') checkUpdate();
+  if (b.dataset.tab === 'set') { checkUpdate(); checkAi(); }
 }));
 
 // ---------- live tab ----------
@@ -259,6 +259,7 @@ async function loadRecordings() {
   $('#finishedList').innerHTML = joining.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Saving… (long events take a few minutes)</div></div></div>`).join('')
     + (r.finished.map((f) => fileRow('finished', f.file, `${size(f.size)} · saved ${dateTime12(f.modified)}`)).join('')
     || (joining.length ? '' : '<p class="muted small">None yet.</p>'));
+  renderShorts(r);
   const clipJobs = Object.entries(r.joining).filter(([k, v]) => v === 'working' && !r.finished.some((f) => f.file === k) && !joining.includes(k)).map(([k]) => k);
   $('#clipList').innerHTML = clipJobs.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Making the clip…</div></div></div>`).join('')
     + (r.clips.map((f) => fileRow('clips', f.file, `${size(f.size)} · ${dateTime12(f.modified)}`)).join('') || (clipJobs.length ? '' : '<p class="muted small">Tap "Clip that" on the Live tab while streaming.</p>'));
@@ -270,6 +271,7 @@ async function loadRecordings() {
 function fileRow(kind, file, sub, title) {
   const href = `/api/recordings/${kind}/${encodeURIComponent(file)}`;
   return `<div class="file-row"><div class="info">${esc(title || file)}<div class="muted">${esc(sub)}</div></div>
+    ${kind === 'finished' ? `<button class="btn" data-hl="${esc(file)}">Best moments</button>` : ''}
     <a class="btn" href="${href}?download=1">Download</a>
     <button class="btn danger" data-del="${esc(href)}">Delete</button></div>`;
 }
@@ -361,7 +363,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- start ----------
-function renderAll() { renderStatus(); renderDestinations(); renderSettings(); renderPlan(); }
+function renderAll() { renderStatus(); renderDestinations(); renderSettings(); renderPlan(); renderAi(); }
 
 async function refresh() {
   try { status = await call('GET', '/api/status'); renderStatus(); }
@@ -548,7 +550,7 @@ $('#updBtn').addEventListener('click', tryDo(async () => {
   $('#updText').textContent = 'Downloading the update…';
   try {
     const r = await call('POST', '/api/update');
-    $('#updText').textContent = 'Restarting… this page reloads by itself.' + (r.needsRebuild ? ' Note: this update also needs Build in Container Manager for everything to work.' : '');
+    $('#updText').textContent = 'Restarting… this page reloads by itself.' + (r.needsRebuild ? ' Note: this update also needs the full update — on a Synology run "AUX33 update" in Task Scheduler.' : '');
     const t0 = Date.now();
     const wait = async () => {
       try { const x = await fetch('/api/status'); if (x.status === 200 || x.status === 401) { if (Date.now() - t0 > 4000) return location.reload(); } } catch { /* still restarting */ }
@@ -556,4 +558,69 @@ $('#updBtn').addEventListener('click', tryDo(async () => {
     };
     setTimeout(wait, 3000);
   } finally { $('#updBtn').disabled = false; }
+}));
+
+// ---------- AI shorts ----------
+function renderShorts(r) {
+  const jobs = Object.entries(r.shortsJobs || {});
+  const working = jobs.filter(([, j]) => j.state === 'working');
+  const failed = jobs.filter(([, j]) => j.state === 'failed');
+  let html = working.map(([name, j]) => `<div class="item"><div class="info"><b>${esc(name)}</b>
+    <div class="muted small">${esc(j.note)}</div><div class="meter"><div style="width:${j.progress}%"></div></div></div></div>`).join('');
+  html += failed.map(([name, j]) => `<div class="item"><div class="info"><b>${esc(name)}</b><div class="small status-failed">${esc(j.note)}</div></div></div>`).join('');
+  html += (r.shorts || []).map((g) => `<div class="short-group"><div class="muted small"><b>${esc(g.recording.replace(/\.mp4$/, ''))}</b> · ${dateTime12(g.made)}
+      · <a href="/api/shorts/${encodeURIComponent(g.folder)}/transcript.txt?download=1">transcript</a>
+      · <a href="/api/shorts/${encodeURIComponent(g.folder)}/transcript.srt?download=1">subtitles (.srt)</a></div>
+    ${g.shorts.map((x) => `<div class="item"><div class="info"><b>#${x.rank}</b> <span class="muted small">${Math.round(x.end - x.start)}s · score ${x.score}${x.reasons.length ? ' · ' + esc(x.reasons.join(', ')) : ''}</span>
+      <div class="small">“${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)}”</div></div>
+      <a class="btn" href="/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}?download=1">Download</a></div>`).join('') || '<p class="muted small">No good moments with speech were found.</p>'}
+    </div>`).join('');
+  $('#shortsList').innerHTML = html || '<p class="muted small">None yet. They appear here after an event ends.</p>';
+  if (working.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
+}
+$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+  const f = e.target.dataset.hl;
+  if (!f) return;
+  await call('POST', '/api/ai/highlights', { file: f });
+  toast('Listening to the recording — this can take a while');
+  await loadRecordings();
+}));
+
+// ---------- AI settings ----------
+function renderAi() {
+  const a = settings.ai;
+  if (!a) return;
+  $('#aiCaptions').checked = a.captionClips;
+  $('#aiAuto').checked = a.autoHighlights;
+  $('#aiCount').value = a.shortsCount;
+  $('#aiLen').value = a.shortLength;
+  $('#aiBuiltIn').checked = a.useBuiltIn;
+  $('#aiBuiltInWrap').classList.toggle('hidden', !a.builtInAvailable);
+  if (document.activeElement !== $('#aiPc')) $('#aiPc').value = a.pcUrl || '';
+  $('#aiUseLogo').checked = a.useLogo;
+  $('#aiLogoPrev').classList.toggle('hidden', !a.hasLogo);
+  if (a.hasLogo) $('#aiLogoPrev').src = '/api/ai/logo.png?' + Date.now();
+}
+async function checkAi() {
+  try {
+    const { helpers } = await call('GET', '/api/ai/status');
+    $('#aiStatus').innerHTML = helpers.length
+      ? helpers.map((h) => `<div><span class="dot ${h.ok ? 'green' : 'red'}" style="width:10px;height:10px"></span> ${esc(h.name === 'PC' ? 'PC helper' : 'Built-in helper')}: ${h.ok ? `ready (${esc(h.model)} on ${h.device === 'cuda' ? 'graphics card' : 'processor'}${h.busy ? ', working' : ''})` : esc(h.error || 'not available')}</div>`).join('')
+      : 'No AI helper is turned on.';
+  } catch { $('#aiStatus').textContent = 'Could not check the AI helpers.'; }
+}
+$('#aiForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  settings = await call('PUT', '/api/settings', { ai: {
+    captionClips: $('#aiCaptions').checked, autoHighlights: $('#aiAuto').checked,
+    shortsCount: Number($('#aiCount').value), shortLength: Number($('#aiLen').value),
+    useBuiltIn: $('#aiBuiltIn').checked, pcUrl: $('#aiPc').value, useLogo: $('#aiUseLogo').checked,
+  } });
+  renderAll(); toast('Saved'); checkAi();
+}));
+$('#aiLogo').addEventListener('change', tryDo(async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  settings = await call('POST', '/api/ai/logo', undefined, f);
+  renderAll(); toast('Logo saved'); e.target.value = '';
 }));
