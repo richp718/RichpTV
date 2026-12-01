@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>AUX33 overlay</title>
+<style>
+  html, body { margin: 0; background: transparent; font-family: "DejaVu Sans", Arial, sans-serif; overflow: hidden; }
+  #card { position: absolute; left: 4vw; bottom: 8vh; max-width: 56vw; background: rgba(14,17,23,.88); border-left: 0.6vw solid #E0B84A;
+    padding: 2.2vh 2.4vw; color: #fff; opacity: 0; transition: opacity .25s; }
+  #card.on { opacity: 1; }
+  #who { color: #E0B84A; font-weight: 700; font-size: 2.8vh; margin-bottom: 1vh; }
+  #txt { font-weight: 700; font-size: 3.9vh; line-height: 1.3; }
+</style></head>
+<body><div id="card"><div id="who"></div><div id="txt"></div></div>
+<script>
+const k = new URLSearchParams(location.search).get('k');
+async function tick() {
+  try {
+    const r = await fetch('/overlay/state?k=' + encodeURIComponent(k), { cache: 'no-store' });
+    const { featured } = await r.json();
+    const card = document.getElementById('card');
+    if (featured) {
+      document.getElementById('who').textContent = featured.author + (featured.platform === 'youtube' ? '  ·  YouTube' : featured.platform === 'facebook' ? '  ·  Facebook' : '');
+      document.getElementById('txt').textContent = featured.text;
+    }
+    card.classList.toggle('on', !!featured);
+  } catch (e) { /* try again */ }
+  setTimeout(tick, 1000);
+}
+tick();
+</script></body></html>

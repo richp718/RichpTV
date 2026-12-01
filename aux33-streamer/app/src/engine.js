@@ -14,6 +14,8 @@ import * as alerts from './alerts.js';
 import * as rec from './recordings.js';
 import * as ai from './ai.js';
 import * as highlights from './highlights.js';
+import * as chat from './chat.js';
+import { commentCard } from './overlay.js';
 import { log } from './log.js';
 
 const VERTICAL = { w: 720, h: 1280, kbps: 3500 };
@@ -81,6 +83,7 @@ async function startMain() {
     slateAfterMs: (s.slateAfterSeconds || 2) * 1000,
   });
   mainSwitcher.forceSlate = forceSlate;
+  mainSwitcher.overlay = featured.main;
   mainSwitcher.on('hwfail', () => alerts.send('Hardware encoder not working', 'Switched to software encoding. If the picture stutters, choose 720p in Settings.', { key: 'hwfail', cooldownMs: 3600_000 }));
   mainSwitcher.on('finished', () => {
     if (!usesVideo()) return;
@@ -108,6 +111,7 @@ async function startVertical() {
     slateAfterMs: (s.slateAfterSeconds || 2) * 1000,
   });
   vertSwitcher.forceSlate = forceSlate;
+  vertSwitcher.overlay = featured.vertical;
   vertSwitcher.start();
 }
 
@@ -157,6 +161,8 @@ export async function goLive(eventName, opts = {}) {
     st.marks = [];
   });
   log(`GO LIVE: ${eventName || '(no name)'}${source === 'video' ? ' (playing ' + opts.videoFile + ')' : ''}`);
+  const preset = store.get().presets.find((p) => p.id === store.get().presetId);
+  chat.start({ title: preset?.title, description: preset?.description });
   await syncOutputs();
 }
 
@@ -164,13 +170,16 @@ export async function end() {
   const s = store.get();
   if (!s.live) return;
   for (const id of [...pushers.keys()]) stopPusher(id);
+  hideFeatured();
+  const stats = chat.viewerStats();
+  chat.stop();
   if (mainSwitcher) { mainSwitcher.stop(); mainSwitcher = null; }
   stopVertical();
   const from = Math.max(s.lastEventEnd || 0, s.liveSince - 12 * 3600_000);
   const to = Date.now();
-  const event = { id: crypto.randomUUID(), name: s.eventName || 'Event', start: s.liveSince, end: to };
+  const event = { id: crypto.randomUUID(), name: s.eventName || 'Event', start: s.liveSince, end: to, stats };
   if (s.scheduleId) markSchedule(s.scheduleId, 'done');
-  store.update((st) => { st.live = false; st.lastEventEnd = to; st.liveSince = null; st.scheduleId = null; });
+  store.update((st) => { st.live = false; st.lastEventEnd = to; st.liveSince = null; st.scheduleId = null; st.presetId = null; });
   watch.inputAlerted = false; watch.inputDownSince = null;
   log(`END: ${event.name}`);
   saveEvent(event);
@@ -217,9 +226,32 @@ export function applyPreset(id) {
   if (!p) throw new Error('Preset not found.');
   store.update((st) => {
     for (const d of st.destinations) d.enabled = p.destinationIds.includes(d.id);
+    st.presetId = id;
   });
   return p;
 }
+
+// ---------- featured comment on screen ----------
+const featured = { main: null, vertical: null, msg: null, timer: null };
+export async function feature(msg) {
+  const s = store.get();
+  const q = QUALITY[s.quality] || QUALITY['1080p30'];
+  featured.main = await commentCard(msg, q.w, q.h);
+  featured.vertical = await commentCard(msg, VERTICAL.w, VERTICAL.h);
+  featured.msg = { id: msg.id, author: msg.author, platform: msg.platform, text: msg.text, at: Date.now() };
+  if (mainSwitcher) mainSwitcher.overlay = featured.main;
+  if (vertSwitcher) vertSwitcher.overlay = featured.vertical;
+  clearTimeout(featured.timer);
+  if (s.featureSeconds > 0) featured.timer = setTimeout(hideFeatured, s.featureSeconds * 1000);
+  return featured.msg;
+}
+export function hideFeatured() {
+  clearTimeout(featured.timer);
+  featured.main = featured.vertical = featured.msg = null;
+  if (mainSwitcher) mainSwitcher.overlay = null;
+  if (vertSwitcher) vertSwitcher.overlay = null;
+}
+export const featuredMessage = () => featured.msg;
 
 // ---------- "Clip that" ----------
 export function clipThat(seconds) {
@@ -382,6 +414,8 @@ export async function resume() {
   if (store.get().live) {
     log('server restarted during an event — resuming outputs');
     await syncOutputs();
+    const preset = store.get().presets.find((p) => p.id === store.get().presetId);
+    chat.start({ title: preset?.title, description: preset?.description });
   }
 }
 
@@ -397,6 +431,8 @@ export function status() {
     encoder: mainSwitcher?.status().encoder || encoderType(),
     nextScheduled: s.schedule.filter((x) => x.status === 'waiting').sort((a, b) => a.at - b.at)[0] || null,
     forceSlate,
+    chat: chat.state(),
+    featured: featured.msg,
     input: health.input,
     vertical: s.verticalSource === 'separate' ? health.vertical : null,
     program: mainSwitcher ? mainSwitcher.status() : null,

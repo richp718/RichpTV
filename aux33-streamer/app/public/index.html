@@ -31,6 +31,7 @@
 
   <nav>
     <button data-tab="live" class="on">Live</button>
+    <button data-tab="chat">Chat</button>
     <button data-tab="plan">Plan</button>
     <button data-tab="dest">Destinations</button>
     <button data-tab="rec">Recordings</button>
@@ -87,6 +88,11 @@
         </div>
       </div>
 
+      <div class="card hidden" id="viewersCard">
+        <h2>Viewers</h2>
+        <div id="viewersLine" class="bigtext"></div>
+      </div>
+
       <div class="card">
         <h2>Destinations</h2>
         <div id="liveDests"></div>
@@ -97,6 +103,33 @@
         <h2>Alerts</h2>
         <div id="alertList" class="muted small">No alerts.</div>
       </div>
+    </section>
+
+    <!-- CHAT -->
+    <section id="tab-chat" class="hidden">
+      <div class="card hidden" id="featBar">
+        <div class="row between"><h2>On screen now</h2><button class="btn danger" id="featHide">Hide</button></div>
+        <div id="featText" class="small"></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h2>Live chat</h2><span class="muted small" id="chatState"></span></div>
+        <div id="chatFeed" class="chat-feed"><p class="muted small">Chat appears here while you're live (about a minute after Go Live). Connect YouTube / Facebook in Settings first.</p></div>
+        <form id="chatForm" class="chat-form">
+          <select id="chatTarget"><option value="all">Both</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option></select>
+          <input id="chatText" maxlength="200" placeholder="Reply to chat…" autocomplete="off">
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+        <p class="muted small">Tap a comment to show it on screen. Instagram chat can't be shown here — Instagram doesn't allow other apps to read it.</p>
+      </div>
+      <details class="card small"><summary>Show your own text on screen</summary>
+        <form id="customForm">
+          <label>Name line<input id="cuAuthor" maxlength="40" placeholder="e.g. Coming up next"></label>
+          <label>Text<input id="cuText" maxlength="200" placeholder="e.g. Q&amp;A with Dr. Smith at 3:00 PM"></label>
+          <button class="btn" type="submit">Show on screen</button>
+        </form>
+        <label>Keep comments on screen for (seconds, 0 = until you tap Hide)<input type="number" id="featSecs" min="0" max="600"></label>
+        <p class="muted">On-screen comments need Backup slate turned on (Settings). For OBS or other software, a browser-source link: <code id="ovUrl"></code></p>
+      </details>
     </section>
 
     <!-- PLAN -->
@@ -259,6 +292,28 @@
           <button class="btn" id="slateReset">Use the default</button>
         </div>
         <p class="muted small">Use a 1920×1080 PNG or JPG. The vertical version is made automatically.</p>
+      </div>
+
+      <div class="card" id="connCard">
+        <h2>Platform connections</h2>
+        <p class="muted small">Needed for chat, viewer counts, sending titles, and posting shorts. Free — step-by-step guide: CONNECT.md</p>
+        <h3 class="sub">YouTube</h3>
+        <div id="ytState" class="small"></div>
+        <form id="ytForm">
+          <label>Client ID<input id="ytId" autocapitalize="off" spellcheck="false"></label>
+          <label>Client secret<input id="ytSecret" autocapitalize="off" spellcheck="false"></label>
+          <div class="row gap"><button class="btn primary" type="submit">Connect YouTube</button><button class="btn hidden" type="button" id="ytOff">Disconnect</button></div>
+        </form>
+        <div id="ytCode" class="note hidden"></div>
+        <h3 class="sub">Facebook</h3>
+        <div id="fbState" class="small"></div>
+        <form id="fbForm">
+          <label>App ID<input id="fbId" autocapitalize="off" spellcheck="false"></label>
+          <label>App secret<input id="fbSecret" autocapitalize="off" spellcheck="false"></label>
+          <label>Access token (from Graph API Explorer)<input id="fbToken" autocapitalize="off" spellcheck="false"></label>
+          <div class="row gap"><button class="btn primary" type="submit">Connect Facebook</button><button class="btn hidden" type="button" id="fbOff">Disconnect</button></div>
+        </form>
+        <div id="fbPages"></div>
       </div>
 
       <form class="card" id="aiForm">

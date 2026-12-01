@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { config } from './config.js';
 import { log, warn } from './log.js';
+import { blend } from './overlay.js';
 
 const AUDIO_RATE = 48000;
 const AUDIO_BYTES_PER_SAMPLE = 4; // 16-bit stereo
@@ -333,6 +334,9 @@ export class Switcher extends EventEmitter {
     const backlog = enc.stdin.writableLength;
     this.stats.encoderSlow = backlog > this.frameSize * fps; // more than 1 second behind
     if (backlog > this.frameSize * fps * 3) { this.stats.drops++; return; } // badly behind: skip this tick
+    if (this.overlay) {
+      try { video = blend(video, this.overlay, o.h); } catch { this.overlay = null; }
+    }
     enc.stdin.write(video);
     enc.stdio[3].write(audio || this.silence);
     this.stats.framesOut++;

@@ -67,7 +67,8 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
   if (b.dataset.tab === 'rec') loadRecordings();
   if (b.dataset.tab === 'plan') loadVideos().catch(() => {});
-  if (b.dataset.tab === 'set') { checkUpdate(); checkAi(); }
+  if (b.dataset.tab === 'set') { checkUpdate(); checkAi(); loadConnections(); }
+  if (b.dataset.tab === 'chat') loadChat();
 }));
 
 // ---------- live tab ----------
@@ -149,6 +150,14 @@ function renderStatus() {
       <div class="info"><b>${esc(d.name)}</b><div class="muted">${esc(line)}${d.feed === 'vertical' ? ' · vertical' : ''}</div></div>
       <label class="switch"><input type="checkbox" data-toggle="${d.id}" ${d.enabled ? 'checked' : ''}><span></span></label></div>`;
   }).join('');
+
+  // viewers
+  const v = s.chat?.viewers || {};
+  const parts = [];
+  if (typeof v.youtube === 'number') parts.push(`YouTube ${v.youtube}`);
+  if (typeof v.facebook === 'number') parts.push(`Facebook ${v.facebook}`);
+  $('#viewersCard').classList.toggle('hidden', !s.live || !parts.length);
+  $('#viewersLine').textContent = parts.join(' · ');
 
   // alerts
   $('#alertList').innerHTML = s.alerts.length
@@ -272,6 +281,7 @@ function fileRow(kind, file, sub, title) {
   const href = `/api/recordings/${kind}/${encodeURIComponent(file)}`;
   return `<div class="file-row"><div class="info">${esc(title || file)}<div class="muted">${esc(sub)}</div></div>
     ${kind === 'finished' ? `<button class="btn" data-hl="${esc(file)}">Best moments</button>` : ''}
+    ${kind === 'clips' && / vertical/.test(file) ? `<button class="btn" data-post='${esc(JSON.stringify({ kind: 'clips', file, title: '' }))}'>Post</button>` : ''}
     <a class="btn" href="${href}?download=1">Download</a>
     <button class="btn danger" data-del="${esc(href)}">Delete</button></div>`;
 }
@@ -584,7 +594,8 @@ function renderShorts(r) {
       · <a href="/api/shorts/${encodeURIComponent(g.folder)}/transcript.srt?download=1">subtitles (.srt)</a></div>
     ${g.shorts.map((x) => `<div class="item"><div class="info"><b>#${x.rank}</b> <span class="muted small">${Math.round(x.end - x.start)}s · score ${x.score}${x.reasons.length ? ' · ' + esc(x.reasons.join(', ')) : ''}</span>
       <div class="small">“${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)}”</div></div>
-      <a class="btn" href="/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}?download=1">Download</a></div>`).join('') || '<p class="muted small">No good moments with speech were found.</p>'}
+      <a class="btn" href="/api/shorts/${encodeURIComponent(g.folder)}/${encodeURIComponent(x.file)}?download=1">Download</a>
+      <button class="btn" data-post='${esc(JSON.stringify({ kind: 'shorts', folder: g.folder, file: x.file, title: x.text.split(/[.?!]/)[0].slice(0, 80) }))}'>Post</button></div>`).join('') || '<p class="muted small">No good moments with speech were found.</p>'}
     </div>`).join('');
   $('#shortsList').innerHTML = html || '<p class="muted small">None yet. They appear here after an event ends.</p>';
   if (working.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
@@ -634,4 +645,113 @@ $('#aiLogo').addEventListener('change', tryDo(async (e) => {
   if (!f) return;
   settings = await call('POST', '/api/ai/logo', undefined, f);
   renderAll(); toast('Logo saved'); e.target.value = '';
+}));
+
+// ---------- chat ----------
+let chatSince = 0; let chatTimer = null; const chatSeen = new Set();
+async function loadChat() {
+  clearTimeout(chatTimer);
+  try {
+    const r = await call('GET', '/api/chat?since=' + chatSince);
+    const st = r.state.status;
+    $('#chatState').textContent = r.state.running ? `YouTube: ${st.youtube} · Facebook: ${st.facebook}` : 'Not live';
+    $('#ovUrl').textContent = location.origin + r.overlayUrl;
+    if (document.activeElement !== $('#featSecs')) $('#featSecs').value = settings.featureSeconds ?? 20;
+    const feed = $('#chatFeed');
+    const fresh = r.messages.filter((m) => !chatSeen.has(m.id));
+    if (fresh.length) {
+      if (!chatSeen.size) feed.innerHTML = '';
+      const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+      for (const m of fresh) {
+        chatSeen.add(m.id);
+        chatSince = Math.max(chatSince, m.at - 1);
+        const d = document.createElement('div');
+        d.className = 'msg' + (m.own ? ' own' : '');
+        d.dataset.id = m.id;
+        d.innerHTML = `<div class="who"><span class="p ${esc(m.platform)}">${m.platform === 'youtube' ? 'YT' : m.platform === 'facebook' ? 'FB' : 'You'}</span>${esc(m.author)}<span class="when">${time12(m.at)}</span></div><div>${esc(m.text)}</div>`;
+        feed.appendChild(d);
+      }
+      if (atBottom) feed.scrollTop = feed.scrollHeight;
+    }
+    $('#featBar').classList.toggle('hidden', !r.featured);
+    if (r.featured) $('#featText').textContent = `${r.featured.author}: ${r.featured.text}`;
+  } catch { /* try again */ }
+  if (!$('#tab-chat').classList.contains('hidden')) chatTimer = setTimeout(loadChat, 3000);
+}
+$('#chatFeed').addEventListener('click', tryDo(async (e) => {
+  const el = e.target.closest('.msg');
+  if (!el || el.dataset.id.startsWith('me-')) return;
+  if (!confirm('Show this comment on screen?')) return;
+  await call('POST', '/api/chat/feature', { id: el.dataset.id });
+  toast('On screen'); loadChat();
+}));
+$('#featHide').addEventListener('click', tryDo(async () => { await call('POST', '/api/chat/hide'); loadChat(); }));
+$('#chatForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  const r = await call('POST', '/api/chat/send', { text: $('#chatText').value, target: $('#chatTarget').value });
+  $('#chatText').value = '';
+  toast('Sent to ' + r.sentTo.join(' and ')); loadChat();
+}));
+$('#customForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  await call('POST', '/api/chat/feature', { author: $('#cuAuthor').value, text: $('#cuText').value });
+  toast('On screen'); loadChat();
+}));
+$('#featSecs').addEventListener('change', tryDo(async () => {
+  settings = await call('PUT', '/api/settings', { featureSeconds: Number($('#featSecs').value) });
+  toast('Saved');
+}));
+
+// ---------- platform connections ----------
+let connTimer = null;
+async function loadConnections() {
+  clearTimeout(connTimer);
+  const c = await call('GET', '/api/connections');
+  const y = c.youtube; const f = c.facebook;
+  if (document.activeElement !== $('#ytId')) $('#ytId').value = c.youtubeClientId;
+  $('#ytSecret').placeholder = y.hasClient ? 'saved' : '';
+  $('#ytState').innerHTML = y.connected ? `<span class="dot green" style="width:10px;height:10px"></span> Connected: <b>${esc(y.channel)}</b>` : (y.error ? `<span class="status-failed">${esc(y.error)}</span>` : 'Not connected');
+  $('#ytOff').classList.toggle('hidden', !y.connected);
+  $('#ytCode').classList.toggle('hidden', !y.signIn);
+  if (y.signIn) $('#ytCode').innerHTML = `On any device go to <b>${esc(y.signIn.url)}</b> and enter the code <b style="font-size:20px;letter-spacing:2px">${esc(y.signIn.code)}</b>. Pick your YouTube channel's account and allow access. This page updates by itself.`;
+  if (document.activeElement !== $('#fbId')) $('#fbId').value = c.facebookAppId;
+  $('#fbSecret').placeholder = f.hasApp ? 'saved' : '';
+  $('#fbState').innerHTML = f.connected ? `<span class="dot green" style="width:10px;height:10px"></span> Connected` : (f.error ? `<span class="status-failed">${esc(f.error)}</span>` : 'Not connected');
+  $('#fbOff').classList.toggle('hidden', !f.connected);
+  $('#fbPages').innerHTML = f.pages.length ? '<div class="muted small">Pages to watch for live chat:</div>' + f.pages.map((p) => `<label class="check"><input type="checkbox" data-page="${esc(p.id)}" ${p.watch ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') : '';
+  if (y.signIn && !$('#tab-set').classList.contains('hidden')) connTimer = setTimeout(() => loadConnections().catch(() => {}), 4000);
+}
+$('#ytForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  await call('POST', '/api/connections/youtube', { clientId: $('#ytId').value, clientSecret: $('#ytSecret').value });
+  $('#ytSecret').value = ''; await loadConnections();
+}));
+$('#ytOff').addEventListener('click', tryDo(async () => { if (confirm('Disconnect YouTube?')) { await call('POST', '/api/connections/youtube/disconnect'); loadConnections(); } }));
+$('#fbForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  await call('POST', '/api/connections/facebook', { appId: $('#fbId').value, appSecret: $('#fbSecret').value, token: $('#fbToken').value });
+  $('#fbSecret').value = ''; $('#fbToken').value = ''; toast('Facebook connected'); loadConnections();
+}));
+$('#fbOff').addEventListener('click', tryDo(async () => { if (confirm('Disconnect Facebook?')) { await call('POST', '/api/connections/facebook/disconnect'); loadConnections(); } }));
+$('#fbPages').addEventListener('change', tryDo(async () => {
+  await call('POST', '/api/connections/facebook/watch', { ids: $$('#fbPages input:checked').map((i) => i.dataset.page) });
+  toast('Saved');
+}));
+
+// ---------- posting shorts ----------
+$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+  const raw = e.target.dataset.post;
+  if (!raw) return;
+  const item = JSON.parse(raw);
+  const where = prompt('Post to where? Type  youtube  or  facebook', 'youtube');
+  if (!where) return;
+  const platform = where.trim().toLowerCase().startsWith('f') ? 'facebook' : 'youtube';
+  const title = prompt('Title / caption for the post:', item.title || '');
+  if (title === null) return;
+  e.target.disabled = true; e.target.textContent = 'Posting…';
+  try {
+    const r = await call('POST', '/api/post', { ...item, platform, title });
+    toast('Posted!'); e.target.textContent = 'Posted';
+    if (r.url && confirm('Posted. Open it now?')) window.open(r.url, '_blank');
+  } catch (err) { e.target.disabled = false; e.target.textContent = 'Post'; throw err; }
 }));

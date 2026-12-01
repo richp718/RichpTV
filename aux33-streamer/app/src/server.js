@@ -12,6 +12,10 @@ import * as alerts from './alerts.js';
 import * as updater from './update.js';
 import * as ai from './ai.js';
 import * as highlights from './highlights.js';
+import * as chat from './chat.js';
+import * as youtube from './youtube.js';
+import * as facebook from './facebook.js';
+import * as conns from './connections.js';
 import { ensureSlates, setCustomSlate, resetSlate, slateFile } from './slate.js';
 import { log, warn } from './log.js';
 
@@ -101,6 +105,7 @@ function publicSettings() {
     backupSlate: s.backupSlate,
     slateAfterSeconds: s.slateAfterSeconds,
     verticalSource: s.verticalSource,
+    featureSeconds: s.featureSeconds,
     publicAddress: s.publicAddress,
     presets: s.presets,
     schedule: [...s.schedule].sort((a, b) => a.at - b.at),
@@ -126,6 +131,8 @@ function setupInfo(req) {
     nasPassword: config.nasPassword,
   };
 }
+
+const overlayKey = crypto.createHmac('sha256', config.internalSecret).update('overlay').digest('hex').slice(0, 20);
 
 const cleanPreset = (b, old = {}) => ({
   id: old.id || crypto.randomUUID(),
@@ -179,6 +186,13 @@ async function handle(req, res) {
     return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly;${secureFlag(req)} SameSite=Lax; Max-Age=0` });
   }
 
+  // Browser-source page with the featured comment (for OBS etc.) — protected by a secret link instead of a login.
+  if (p === '/overlay' || p === '/overlay/state') {
+    if (url.searchParams.get('k') !== overlayKey) return send(res, 404, 'not found');
+    if (p === '/overlay/state') return send(res, 200, { featured: engine.featuredMessage() });
+    return serveStatic(req, res, '/overlay.html') || send(res, 404, 'not found');
+  }
+
   if (p.startsWith('/api/')) {
     if (!loggedIn(req)) return send(res, 401, { error: 'Please log in.' });
     return api(req, res, url, p, m);
@@ -216,6 +230,7 @@ async function api(req, res, url, p, m) {
       if (typeof b.backupSlate === 'boolean') st.backupSlate = b.backupSlate;
       if (b.slateAfterSeconds) st.slateAfterSeconds = Math.min(30, Math.max(1, Number(b.slateAfterSeconds) || 2));
       if (['crop', 'separate'].includes(b.verticalSource)) st.verticalSource = b.verticalSource;
+      if (b.featureSeconds !== undefined) st.featureSeconds = Math.min(600, Math.max(0, Number(b.featureSeconds) || 0));
       if (typeof b.publicAddress === 'string') st.publicAddress = b.publicAddress.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '');
       if (b.ai) {
         const a = b.ai;
@@ -299,6 +314,52 @@ async function api(req, res, url, p, m) {
     try {
       const name = await rec.saveUpload(req, url.searchParams.get('name'));
       return send(res, 200, { ok: true, file: name });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+
+  // ----- chat -----
+  if (p === '/api/chat' && m === 'GET') {
+    return send(res, 200, { messages: chat.list(Number(url.searchParams.get('since')) || 0), state: chat.state(), featured: engine.featuredMessage(), overlayUrl: `/overlay?k=${overlayKey}` });
+  }
+  if (p === '/api/chat/send' && m === 'POST') {
+    const b = await json(req);
+    try { return send(res, 200, await chat.send(b.text, b.target)); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/chat/feature' && m === 'POST') {
+    const b = await json(req);
+    const msg = chat.find(String(b.id)) || (b.text ? { id: 'custom-' + Date.now(), author: String(b.author || ''), platform: '', text: String(b.text) } : null);
+    if (!msg) return send(res, 404, { error: 'Message not found' });
+    return send(res, 200, { featured: await engine.feature(msg) });
+  }
+  if (p === '/api/chat/hide' && m === 'POST') { engine.hideFeatured(); return send(res, 200, { ok: true }); }
+
+  // ----- platform connections -----
+  if (p === '/api/connections' && m === 'GET') return send(res, 200, { youtube: youtube.publicState(), facebook: facebook.publicState(), youtubeClientId: conns.get().youtube.clientId || '', facebookAppId: conns.get().facebook.appId || '' });
+  if (p === '/api/connections/youtube' && m === 'POST') {
+    const b = await json(req);
+    youtube.setClient(b.clientId, b.clientSecret);
+    try { return send(res, 200, { youtube: await youtube.startSignIn() }); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/connections/youtube/disconnect' && m === 'POST') { youtube.disconnect(); return send(res, 200, { ok: true }); }
+  if (p === '/api/connections/facebook' && m === 'POST') {
+    const b = await json(req);
+    try { return send(res, 200, { facebook: await facebook.connect(b.appId, b.appSecret, b.token) }); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/connections/facebook/watch' && m === 'POST') { facebook.setWatch((await json(req)).ids || []); return send(res, 200, { facebook: facebook.publicState() }); }
+  if (p === '/api/connections/facebook/disconnect' && m === 'POST') { facebook.disconnect(); return send(res, 200, { ok: true }); }
+
+  // ----- post a short / clip -----
+  if (p === '/api/post' && m === 'POST') {
+    const b = await json(req);
+    const file = b.kind === 'clips' ? rec.resolve('clips', String(b.file || '')) : highlights.resolveFile(String(b.folder || ''), String(b.file || ''));
+    if (!file || !file.endsWith('.mp4')) return send(res, 404, { error: 'Video not found' });
+    const title = String(b.title || '').trim() || path.basename(file, '.mp4');
+    try {
+      const r = b.platform === 'facebook'
+        ? await facebook.uploadReel(b.pageId, file, title)
+        : await youtube.uploadShort(file, title, String(b.description || ''), b.privacy === 'unlisted' ? 'unlisted' : 'public');
+      log(`posted ${path.basename(file)} to ${b.platform}: ${r.url}`);
+      return send(res, 200, r);
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 

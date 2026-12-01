@@ -97,3 +97,17 @@ textarea { display: block; width: 100%; margin-top: 5px; padding: 12px; border-r
 
 .short-group { padding: 8px 0 4px; border-top: 1px solid var(--line); }
 .short-group:first-child { border-top: 0; }
+
+h3.sub { font-size: 14px; margin: 14px 0 4px; }
+.chat-feed { max-height: 45vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.msg { padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.msg:hover, .msg:active { background: #222836; }
+.msg .who { font-weight: 700; font-size: 13px; }
+.msg .who .p { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-right: 6px; color: #fff; }
+.p.youtube { background: #e11d48; } .p.facebook { background: #2563eb; } .p.all { background: #6b7280; }
+.msg .when { color: var(--muted); font-size: 11px; margin-left: 6px; font-weight: 400; }
+.msg.own { opacity: .75; }
+.chat-form { display: flex; gap: 6px; margin-top: 10px; }
+.chat-form select { width: auto; flex: none; }
+.chat-form input { flex: 1; min-width: 0; }
+.chat-form .btn { margin: 5px 0 0; }

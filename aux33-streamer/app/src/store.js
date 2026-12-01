@@ -29,7 +29,9 @@ const defaults = () => ({
     shortLength: 45,             // seconds
     useLogo: false,
   },
-  marks: [],                     // times you tapped "Clip that" during the current event
+  marks: [],
+  presetId: null,                // preset applied for the current / next event
+  featureSeconds: 20,            // how long a featured comment stays on screen (0 = until hidden)                     // times you tapped "Clip that" during the current event
   presets: [],                   // saved setups per client
   schedule: [],                  // streams that start by themselves
   publicAddress: '',             // e.g. richp.synology.me — used in the YoloBox addresses
