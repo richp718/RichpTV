@@ -1,4 +1,5 @@
 .env
-data/*
-recordings/*
-!*/.keep
+**/data/*
+**/recordings/*
+!**/data/.keep
+!**/recordings/.keep
