@@ -1,0 +1,31 @@
+{
+  "destinations": [
+    {
+      "id": "a6ecd2e9-d417-4906-a6bf-76454c6e3ddc",
+      "name": "YouTube",
+      "platform": "youtube",
+      "url": "rtmp://fakeyt:1935/live2",
+      "key": "k",
+      "feed": "main",
+      "enabled": true
+    }
+  ],
+  "quality": "720p30",
+  "backupSlate": true,
+  "slateAfterSeconds": 2,
+  "verticalSource": "crop",
+  "alerts": {
+    "ntfyTopic": "aux33-c6cabad241",
+    "ntfyServer": "https://ntfy.sh",
+    "pushoverUser": "",
+    "pushoverToken": "",
+    "lowBitrateKbps": 1500,
+    "onInputDrop": true,
+    "onLowBitrate": true,
+    "onDestinationFail": true
+  },
+  "live": false,
+  "eventName": "NAS test",
+  "liveSince": null,
+  "lastEventEnd": 1796105963834
+}
