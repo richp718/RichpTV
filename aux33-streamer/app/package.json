@@ -1,0 +1,12 @@
+{
+  "name": "aux33-streamer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AUX33 Streamer control app: multistreaming, backup slate, recording, alerts",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": { "node": ">=20" }
+}

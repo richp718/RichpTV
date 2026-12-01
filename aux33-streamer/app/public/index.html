@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AUX33">
+<title>AUX33 Streamer</title>
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card login">
+    <div class="brand big">AUX33 <span>Streamer</span></div>
+    <label>Password<input type="password" id="loginPw" autocomplete="current-password" required></label>
+    <button class="btn primary wide" type="submit">Log in</button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">AUX33 <span>Streamer</span></div>
+    <div id="onAir" class="pill off">OFF AIR</div>
+  </header>
+
+  <nav>
+    <button data-tab="live" class="on">Live</button>
+    <button data-tab="dest">Destinations</button>
+    <button data-tab="rec">Recordings</button>
+    <button data-tab="set">Settings</button>
+  </nav>
+
+  <main>
+    <!-- LIVE -->
+    <section id="tab-live">
+      <div class="card" id="feedCard">
+        <div class="row between"><h2>Venue feed</h2><span id="feedDot" class="dot red"></span></div>
+        <div id="feedMain" class="bigtext">Not connected</div>
+        <div id="feedSub" class="muted">Start streaming on the YoloBox.</div>
+        <div class="meter"><div id="feedBar"></div></div>
+      </div>
+
+      <div class="card" id="programCard">
+        <div class="row between"><h2>What viewers see</h2><span id="progTag" class="tag">—</span></div>
+        <div id="progText" class="muted">Press Go Live to start the broadcast.</div>
+      </div>
+
+      <div class="card" id="goCard">
+        <label>Event name (for the recording)<input id="eventName" placeholder="e.g. Smith Wedding" maxlength="60"></label>
+        <button id="goLive" class="btn live wide">Go Live</button>
+      </div>
+
+      <div class="card hidden" id="liveCtl">
+        <div class="row between"><div><b id="liveName"></b><div class="muted" id="liveSince"></div></div><div id="liveClock" class="clock">0:00:00</div></div>
+        <button id="slateBtn" class="btn wide">Show "Be right back" slate now</button>
+        <button id="endBtn" class="btn danger wide">End event</button>
+      </div>
+
+      <div class="card">
+        <h2>Destinations</h2>
+        <div id="liveDests"></div>
+        <p class="muted small" id="noDests">No destinations yet. Add YouTube / Facebook on the Destinations tab.</p>
+      </div>
+
+      <div class="card">
+        <h2>Alerts</h2>
+        <div id="alertList" class="muted small">No alerts.</div>
+      </div>
+    </section>
+
+    <!-- DESTINATIONS -->
+    <section id="tab-dest" class="hidden">
+      <div id="destList"></div>
+      <button id="addDest" class="btn primary wide">+ Add destination</button>
+      <form id="destForm" class="card hidden">
+        <h2 id="destFormTitle">Add destination</h2>
+        <label>Platform
+          <select id="dPlatform">
+            <option value="youtube">YouTube</option>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+            <option value="custom">Other (custom RTMP)</option>
+          </select>
+        </label>
+        <label>Name<input id="dName" maxlength="40" placeholder="e.g. Client YouTube"></label>
+        <label>Server URL<input id="dUrl" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+        <label>Stream key<input id="dKey" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="paste the stream key"></label>
+        <label>Picture
+          <select id="dFeed">
+            <option value="main">Main (16:9 landscape)</option>
+            <option value="vertical">Vertical (9:16 portrait)</option>
+          </select>
+        </label>
+        <p class="note" id="dHelp"></p>
+        <div class="row gap">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="destCancel">Cancel</button>
+          <button class="btn danger right hidden" type="button" id="destDelete">Delete</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- RECORDINGS -->
+    <section id="tab-rec" class="hidden">
+      <div class="card">
+        <div class="row between"><h2>Finished recordings</h2><span class="muted small" id="diskFree"></span></div>
+        <p class="muted small">Each event is saved as one MP4 when you press End event.</p>
+        <div id="finishedList"></div>
+      </div>
+      <div class="card">
+        <h2>Raw pieces</h2>
+        <p class="muted small">Everything the YoloBox sends is recorded automatically, even if you never press Go Live. A new piece starts every hour and every time the feed reconnects.</p>
+        <div id="pieceList"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-set" class="hidden">
+      <div class="card">
+        <h2>YoloBox setup</h2>
+        <p class="muted small">On the YoloBox: Live → Custom RTMP / SRT. Use <b>SRT</b> when you're on a hotspot — it copes much better with a weak connection.</p>
+        <div class="kv"><span>SRT URL</span><code id="sSrt"></code><button class="copy" data-copy="sSrt">Copy</button></div>
+        <div class="kv"><span>RTMP server</span><code id="sRtmp"></code><button class="copy" data-copy="sRtmp">Copy</button></div>
+        <div class="kv"><span>RTMP stream key</span><code id="sKey"></code><button class="copy" data-copy="sKey">Copy</button></div>
+        <details class="small"><summary>Sending a separate vertical feed?</summary>
+          <div class="kv"><span>Vertical SRT URL</span><code id="sSrtV"></code><button class="copy" data-copy="sSrtV">Copy</button></div>
+          <div class="kv"><span>Vertical RTMP server</span><code id="sRtmpV"></code><button class="copy" data-copy="sRtmpV">Copy</button></div>
+          <p class="muted">Same stream key. Then set "Vertical picture comes from" below to "YoloBox vertical feed".</p>
+        </details>
+      </div>
+
+      <form class="card" id="qualForm">
+        <h2>Broadcast</h2>
+        <label>Quality sent to platforms
+          <select id="sQuality">
+            <option value="1080p30">1080p 30fps (6 Mbps) — recommended</option>
+            <option value="1080p60">1080p 60fps (8 Mbps) — sports, needs a bigger server</option>
+            <option value="720p30">720p 30fps (4 Mbps) — small server</option>
+            <option value="720p60">720p 60fps (5.5 Mbps)</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="sSlate"> Backup slate (keeps platforms live if the venue feed drops)</label>
+        <p class="note" id="slateNote"></p>
+        <label>Freeze the last picture this many seconds before showing the slate
+          <input type="number" id="sSlateAfter" min="1" max="30" step="1">
+        </label>
+        <label>Vertical picture comes from
+          <select id="sVert">
+            <option value="crop">Cut from the main feed (automatic)</option>
+            <option value="separate">YoloBox vertical feed</option>
+          </select>
+        </label>
+        <button class="btn primary" type="submit">Save</button>
+        <span class="saved muted small"></span>
+      </form>
+
+      <div class="card">
+        <h2>"We'll be right back" slate</h2>
+        <img id="slatePreview" alt="slate" class="slate">
+        <div class="row gap">
+          <label class="btn file">Upload my own picture<input type="file" id="slateFile" accept="image/png,image/jpeg"></label>
+          <button class="btn" id="slateReset">Use the default</button>
+        </div>
+        <p class="muted small">Use a 1920×1080 PNG or JPG. The vertical version is made automatically.</p>
+      </div>
+
+      <form class="card" id="alertForm">
+        <h2>Phone alerts</h2>
+        <ol class="small steps">
+          <li>Install the free <b>ntfy</b> app on your iPhone (App Store).</li>
+          <li>Tap <b>+</b>, and subscribe to the topic below (keep the default server).</li>
+          <li>Tap <b>Send test alert</b>.</li>
+        </ol>
+        <label>ntfy topic<input id="aTopic" autocapitalize="off" spellcheck="false"></label>
+        <label>Low bitrate alert below (kbps)<input type="number" id="aLow" min="100" step="100"></label>
+        <label class="check"><input type="checkbox" id="aDrop"> Venue feed drops / comes back</label>
+        <label class="check"><input type="checkbox" id="aLowOn"> Venue upload gets weak</label>
+        <label class="check"><input type="checkbox" id="aDest"> A destination stops receiving</label>
+        <details class="small"><summary>Pushover (optional, instead of or as well as ntfy)</summary>
+          <label>Pushover user key<input id="aPoUser" autocapitalize="off" spellcheck="false"></label>
+          <label>Pushover app token<input id="aPoToken" autocapitalize="off" spellcheck="false"></label>
+        </details>
+        <div class="row gap">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="testAlert">Send test alert</button>
+        </div>
+        <span class="saved muted small"></span>
+      </form>
+
+      <div class="card">
+        <h2>Copy recordings to the Synology NAS</h2>
+        <p class="muted small">In Synology DSM open <b>Cloud Sync</b> → <b>+</b> → <b>WebDAV</b>, then enter:</p>
+        <div class="kv"><span>Server address</span><code id="nUrl"></code><button class="copy" data-copy="nUrl">Copy</button></div>
+        <div class="kv"><span>Username</span><code id="nUser"></code></div>
+        <div class="kv"><span>Password</span><code id="nPw"></code><button class="copy" data-copy="nPw">Copy</button></div>
+        <p class="muted small">Choose sync direction <b>Download remote changes only</b>. Full steps are in the guide.</p>
+      </div>
+
+      <button id="logout" class="btn wide">Log out</button>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

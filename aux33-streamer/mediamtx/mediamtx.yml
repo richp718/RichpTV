@@ -1,0 +1,48 @@
+# AUX33 Streamer media server settings (MediaMTX).
+# The YoloBox sends here; the AUX33 app reads from here and sends on to the platforms.
+logLevel: info
+
+# Every connection is checked by the AUX33 app (stream key = password).
+authMethod: http
+authHTTPAddress: http://app:8080/internal/mediamtx-auth
+authHTTPExclude:
+- action: api
+- action: metrics
+
+api: yes
+apiAddress: :9997
+
+# Inputs from the YoloBox
+rtmp: yes
+rtmpAddress: :1935
+srt: yes
+srtAddress: :8890
+
+# Used only inside the server (not reachable from the internet)
+rtsp: yes
+rtspAddress: :8554
+protocols: [tcp]
+
+hls: no
+webrtc: no
+
+# Hold a dropped YoloBox connection open a little longer on shaky hotspots
+readTimeout: 15s
+writeTimeout: 15s
+
+pathDefaults:
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 0s
+
+paths:
+  # Main feed from the YoloBox:  live/<stream key>   (recorded automatically)
+  "~^live/[A-Za-z0-9_-]+$":
+    record: yes
+  # Optional vertical feed:      vertical/<stream key>   (recorded automatically)
+  "~^vertical/[A-Za-z0-9_-]+$":
+    record: yes
+  # What the platforms get (made by the AUX33 app)
+  program:
+  program-vertical:

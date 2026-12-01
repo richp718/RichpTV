@@ -1,0 +1,61 @@
+// Saves the user's settings (destinations, alerts, quality...) to /data/settings.json.
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { paths } from './config.js';
+
+const defaults = () => ({
+  destinations: [],
+  quality: '1080p30',            // 1080p30 | 1080p60 | 720p30 | 720p60
+  backupSlate: true,             // false = pure pass-through, no slate
+  slateAfterSeconds: 2,          // how long to freeze the last frame before showing the slate
+  verticalSource: 'crop',        // crop = cut 9:16 from the main feed, separate = YoloBox sends its own vertical feed
+  alerts: {
+    ntfyTopic: 'aux33-' + crypto.randomBytes(5).toString('hex'),
+    ntfyServer: 'https://ntfy.sh',
+    pushoverUser: '',
+    pushoverToken: '',
+    lowBitrateKbps: 1500,
+    onInputDrop: true,
+    onLowBitrate: true,
+    onDestinationFail: true,
+  },
+  live: false,
+  eventName: '',
+  liveSince: null,
+  lastEventEnd: null,
+});
+
+let state = null;
+
+export function load() {
+  if (state) return state;
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(paths.settings, 'utf8')); } catch { /* first run */ }
+  const d = defaults();
+  state = { ...d, ...saved, alerts: { ...d.alerts, ...(saved.alerts || {}) } };
+  save();
+  return state;
+}
+
+export function save() {
+  fs.mkdirSync(paths.settings.replace(/\/[^/]+$/, ''), { recursive: true });
+  const tmp = paths.settings + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fs.renameSync(tmp, paths.settings);
+}
+
+export function get() { return load(); }
+
+export function update(fn) {
+  load();
+  fn(state);
+  save();
+  return state;
+}
+
+export const QUALITY = {
+  '1080p30': { w: 1920, h: 1080, fps: 30, kbps: 6000 },
+  '1080p60': { w: 1920, h: 1080, fps: 60, kbps: 8000 },
+  '720p30': { w: 1280, h: 720, fps: 30, kbps: 4000 },
+  '720p60': { w: 1280, h: 720, fps: 60, kbps: 5500 },
+};

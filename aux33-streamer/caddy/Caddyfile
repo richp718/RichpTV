@@ -1,0 +1,16 @@
+# HTTPS for the control page. Certificates are free and automatic (Let's Encrypt).
+{$SITE_ADDRESS} {
+	encode gzip
+
+	# The media server's permission check is for internal use only.
+	respond /internal/* 404
+
+	# Recordings folder for the Synology NAS (read-only WebDAV).
+	handle /nas* {
+		reverse_proxy nas:8081
+	}
+
+	handle {
+		reverse_proxy app:8080
+	}
+}

@@ -1,0 +1,359 @@
+// AUX33 Streamer control page
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const PLATFORMS = {
+  youtube: { name: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/live2', feed: 'main',
+    help: 'YouTube Studio → Create → Go live → Stream. Copy the "Stream key". The server URL is already filled in.' },
+  facebook: { name: 'Facebook', url: 'rtmps://live-api-s.facebook.com:443/rtmp', feed: 'main',
+    help: 'Facebook → Live video → Streaming software. Copy the "Stream key". Tip: turn on "Use a persistent stream key" so you can reuse it for every event.' },
+  instagram: { name: 'Instagram', url: '', feed: 'vertical',
+    help: 'Instagram gives a NEW server URL and key every time: on instagram.com → Create → Live video, copy both here before each event. Instagram chat cannot be shown in AUX33 (Instagram does not allow it).' },
+  custom: { name: 'Custom', url: '', feed: 'main', help: 'Paste the RTMP or RTMPS server URL and stream key from the platform.' },
+};
+
+let settings = null;
+let status = null;
+let setup = null;
+let editingId = null;
+
+// ---------- time (always 12-hour) ----------
+const time12 = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+const dateTime12 = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+const dur = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+const shortDur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+const mbps = (kbps) => `${(kbps / 1000).toFixed(1)} Mbps`;
+const size = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
+
+// ---------- API ----------
+async function call(method, url, body, raw) {
+  const opts = { method, headers: {} };
+  if (raw) { opts.body = raw; opts.headers['Content-Type'] = 'application/octet-stream'; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(url, opts);
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Please log in.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  return data;
+}
+
+function toast(msg, ms = 2500) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), ms);
+}
+const tryDo = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, 4000); } };
+
+// ---------- login ----------
+function showLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); clearInterval(window.poll); }
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#loginErr').textContent = '';
+  try { await call('POST', '/api/login', { password: $('#loginPw').value }); $('#loginPw').value = ''; start(); }
+  catch (err) { $('#loginErr').textContent = err.message; }
+});
+$('#logout').addEventListener('click', tryDo(async () => { await call('POST', '/api/logout'); showLogin(); }));
+
+// ---------- tabs ----------
+$$('nav button').forEach((b) => b.addEventListener('click', () => {
+  $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  $$('main section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
+  try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
+  if (b.dataset.tab === 'rec') loadRecordings();
+}));
+
+// ---------- live tab ----------
+function renderStatus() {
+  if (!status || !settings) return;
+  const s = status;
+  // on-air pill
+  $('#onAir').textContent = s.live ? 'LIVE' : 'OFF AIR';
+  $('#onAir').classList.toggle('on', s.live);
+
+  // venue feed
+  const inp = s.input;
+  const lowAt = settings.alerts.lowBitrateKbps;
+  if (inp.ready) {
+    $('#feedDot').className = 'dot ' + (inp.kbps && inp.kbps < lowAt ? 'amber' : 'green');
+    $('#feedMain').textContent = `Connected · ${mbps(inp.kbps)}`;
+    const bits = [`via ${inp.protocol || '?'}`, `since ${time12(inp.since)}`];
+    if (inp.srt) bits.push(`ping ${inp.srt.rttMs} ms`, `lost packets ${inp.srt.lost}`, `dropped ${inp.srt.dropped}`);
+    $('#feedSub').textContent = bits.join(' · ');
+    $('#feedBar').style.width = Math.min(100, (inp.kbps / 8000) * 100) + '%';
+    $('#feedBar').style.background = inp.kbps < lowAt ? 'var(--amber)' : 'var(--green)';
+  } else {
+    $('#feedDot').className = 'dot red';
+    $('#feedMain').textContent = 'Not connected';
+    $('#feedSub').textContent = 'Start streaming on the YoloBox (Settings tab has the addresses).';
+    $('#feedBar').style.width = '0';
+  }
+
+  // program
+  const tag = $('#progTag');
+  if (!s.live) {
+    tag.className = 'tag'; tag.textContent = 'OFF';
+    $('#progText').textContent = 'Nothing is being sent to the platforms. Press Go Live to start.';
+  } else if (!s.backupSlate) {
+    tag.className = 'tag ' + (inp.ready ? 'live' : 'slate'); tag.textContent = inp.ready ? 'VENUE FEED' : 'NO FEED';
+    $('#progText').textContent = 'Backup slate is off: the venue feed goes straight to the platforms.';
+  } else if (s.program) {
+    const live = s.program.mode === 'live';
+    tag.className = 'tag ' + (live ? 'live' : 'slate');
+    tag.textContent = live ? 'VENUE FEED' : 'SLATE';
+    $('#progText').textContent = live
+      ? `Showing the venue feed${s.program.liveSince ? ' since ' + time12(s.program.liveSince) : ''}.`
+      : s.forceSlate ? 'Showing "We\'ll be right back" (you turned it on).'
+        : `Showing "We'll be right back" because the venue feed is down${s.program.slateSince ? ' (' + shortDur(s.now - s.program.slateSince) + ')' : ''}. It switches back by itself.`;
+    if (s.program.encoderSlow) $('#progText').textContent += ' ⚠ Server is struggling to keep up.';
+  }
+
+  // go live / end controls
+  $('#goCard').classList.toggle('hidden', s.live);
+  $('#liveCtl').classList.toggle('hidden', !s.live);
+  if (s.live) {
+    $('#liveName').textContent = s.eventName || 'Live event';
+    $('#liveSince').textContent = 'Started ' + time12(s.liveSince);
+    $('#liveClock').textContent = dur(s.now - s.liveSince);
+    const sb = $('#slateBtn');
+    sb.classList.toggle('active', s.forceSlate);
+    sb.textContent = s.forceSlate ? 'Slate is ON — tap to go back to the venue feed' : 'Show "Be right back" slate now';
+    sb.classList.toggle('hidden', !s.backupSlate);
+  }
+
+  // destinations on the live tab
+  const byId = Object.fromEntries(s.destinations.map((d) => [d.id, d]));
+  $('#noDests').classList.toggle('hidden', settings.destinations.length > 0);
+  $('#liveDests').innerHTML = settings.destinations.map((d) => {
+    const st = byId[d.id] || { state: 'idle' };
+    let dot = 'grey'; let line = d.enabled ? 'Ready' : 'Off';
+    if (s.live && d.enabled) {
+      if (st.state === 'live') { dot = 'green'; line = `Sending · ${mbps(st.kbps || 0)}`; }
+      else if (st.state === 'retrying') { dot = 'red'; line = (st.lastError || 'Reconnecting') + ' — retrying'; }
+      else { dot = 'amber'; line = 'Connecting…'; }
+    }
+    return `<div class="dest"><span class="dot ${dot}"></span>
+      <div class="info"><b>${esc(d.name)}</b><div class="muted">${esc(line)}${d.feed === 'vertical' ? ' · vertical' : ''}</div></div>
+      <label class="switch"><input type="checkbox" data-toggle="${d.id}" ${d.enabled ? 'checked' : ''}><span></span></label></div>`;
+  }).join('');
+
+  // alerts
+  $('#alertList').innerHTML = s.alerts.length
+    ? s.alerts.map((a) => `<div class="alert-item"><b>${esc(a.title)}</b> <span class="muted">${time12(a.at)}</span><div>${esc(a.message)}</div></div>`).join('')
+    : 'No alerts.';
+}
+
+$('#liveDests').addEventListener('change', tryDo(async (e) => {
+  const id = e.target.dataset.toggle;
+  if (!id) return;
+  settings = await call('PUT', '/api/destinations/' + id, { enabled: e.target.checked });
+  renderAll();
+}));
+
+$('#goLive').addEventListener('click', tryDo(async () => {
+  $('#goLive').disabled = true;
+  try {
+    status = await call('POST', '/api/live', { eventName: $('#eventName').value });
+    toast('You are live!');
+    renderStatus();
+  } finally { $('#goLive').disabled = false; }
+}));
+
+$('#endBtn').addEventListener('click', tryDo(async () => {
+  if (!confirm('End the event? This stops the broadcast on every platform.')) return;
+  status = await call('POST', '/api/end');
+  $('#eventName').value = '';
+  toast('Event ended. The recording is being saved.');
+  renderStatus();
+}));
+
+$('#slateBtn').addEventListener('click', tryDo(async () => {
+  status = await call('POST', '/api/slate', { on: !status.forceSlate });
+  renderStatus();
+}));
+
+// ---------- destinations tab ----------
+function renderDestinations() {
+  $('#destList').innerHTML = settings.destinations.map((d) => `
+    <div class="card dest-card">
+      <div class="info"><b>${esc(d.name)}</b>
+        <div class="muted">${esc(PLATFORMS[d.platform]?.name || d.platform)} · ${d.feed === 'vertical' ? 'Vertical 9:16' : 'Main 16:9'} · key ${d.hasKey ? esc(d.key) : 'missing'}</div></div>
+      <button class="btn" data-edit="${d.id}">Edit</button>
+    </div>`).join('') || '<p class="muted">No destinations yet.</p>';
+}
+
+function openDestForm(d) {
+  editingId = d?.id || null;
+  $('#destFormTitle').textContent = d ? 'Edit destination' : 'Add destination';
+  $('#dPlatform').value = d?.platform || 'youtube';
+  $('#dName').value = d?.name || '';
+  $('#dUrl').value = d?.url ?? PLATFORMS[$('#dPlatform').value].url;
+  $('#dKey').value = d?.key || '';
+  $('#dFeed').value = d?.feed || PLATFORMS[$('#dPlatform').value].feed;
+  $('#dHelp').textContent = PLATFORMS[$('#dPlatform').value].help;
+  $('#destDelete').classList.toggle('hidden', !d);
+  $('#destForm').classList.remove('hidden');
+  $('#addDest').classList.add('hidden');
+  $('#destForm').scrollIntoView({ behavior: 'smooth' });
+}
+function closeDestForm() { $('#destForm').classList.add('hidden'); $('#addDest').classList.remove('hidden'); editingId = null; }
+
+$('#addDest').addEventListener('click', () => openDestForm(null));
+$('#destCancel').addEventListener('click', closeDestForm);
+$('#destList').addEventListener('click', (e) => {
+  const id = e.target.dataset.edit;
+  if (id) openDestForm(settings.destinations.find((d) => d.id === id));
+});
+$('#dPlatform').addEventListener('change', () => {
+  const p = PLATFORMS[$('#dPlatform').value];
+  if (!editingId || !$('#dUrl').value) $('#dUrl').value = p.url;
+  $('#dFeed').value = p.feed;
+  $('#dHelp').textContent = p.help;
+  if (!$('#dName').value) $('#dName').placeholder = p.name;
+});
+$('#destForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  const body = {
+    platform: $('#dPlatform').value,
+    name: $('#dName').value.trim() || PLATFORMS[$('#dPlatform').value].name,
+    url: $('#dUrl').value.trim(),
+    key: $('#dKey').value.trim(),
+    feed: $('#dFeed').value,
+  };
+  if (!body.url) throw new Error('Please enter the server URL.');
+  settings = editingId ? await call('PUT', '/api/destinations/' + editingId, body) : await call('POST', '/api/destinations', body);
+  closeDestForm();
+  renderAll();
+  toast('Saved');
+}));
+$('#destDelete').addEventListener('click', tryDo(async () => {
+  if (!confirm('Delete this destination?')) return;
+  settings = await call('DELETE', '/api/destinations/' + editingId);
+  closeDestForm();
+  renderAll();
+}));
+
+// ---------- recordings tab ----------
+async function loadRecordings() {
+  const r = await call('GET', '/api/recordings');
+  if (r.disk) $('#diskFree').textContent = `${r.disk.freeGB} GB free`;
+  const joining = Object.entries(r.joining).filter(([, v]) => v === 'working').map(([k]) => k);
+  $('#finishedList').innerHTML = joining.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Saving… (long events take a few minutes)</div></div></div>`).join('')
+    + (r.finished.map((f) => fileRow('finished', f.file, `${size(f.size)} · saved ${dateTime12(f.modified)}`)).join('')
+    || (joining.length ? '' : '<p class="muted small">None yet.</p>'));
+  $('#pieceList').innerHTML = r.pieces.map((p) => fileRow(p.kind, p.file, `${p.kind === 'vertical' ? 'Vertical · ' : ''}started ${dateTime12(p.start)} · ${size(p.size)}`, dateTime12(p.start))).join('')
+    || '<p class="muted small">None yet.</p>';
+  if (joining.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
+}
+function fileRow(kind, file, sub, title) {
+  const href = `/api/recordings/${kind}/${encodeURIComponent(file)}`;
+  return `<div class="file-row"><div class="info">${esc(title || file)}<div class="muted">${esc(sub)}</div></div>
+    <a class="btn" href="${href}?download=1">Download</a>
+    <button class="btn danger" data-del="${esc(href)}">Delete</button></div>`;
+}
+$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+  const href = e.target.dataset.del;
+  if (!href) return;
+  if (!confirm('Delete this recording from the server? This cannot be undone.')) return;
+  await call('DELETE', href);
+  await loadRecordings();
+}));
+
+// ---------- settings tab ----------
+function renderSettings() {
+  const s = settings;
+  $('#sQuality').value = s.quality;
+  $('#sSlate').checked = s.backupSlate;
+  $('#sSlateAfter').value = s.slateAfterSeconds;
+  $('#sVert').value = s.verticalSource;
+  $('#slateNote').textContent = s.backupSlate
+    ? 'On: the server re-encodes the picture once so it can switch to the slate smoothly. Recordings are always kept in the original YoloBox quality.'
+    : 'Off: pure pass-through, no re-encoding. If the venue feed drops, Facebook/YouTube may end the broadcast.';
+  const live = status?.live;
+  for (const id of ['#sQuality', '#sSlate', '#sVert']) $(id).disabled = !!live;
+  const a = s.alerts;
+  $('#aTopic').value = a.ntfyTopic;
+  $('#aLow').value = a.lowBitrateKbps;
+  $('#aDrop').checked = a.onInputDrop;
+  $('#aLowOn').checked = a.onLowBitrate;
+  $('#aDest').checked = a.onDestinationFail;
+  $('#aPoUser').value = a.pushoverUser;
+  $('#aPoToken').value = a.pushoverToken;
+}
+
+function renderSetup() {
+  if (!setup) return;
+  $('#sSrt').textContent = setup.srtUrl;
+  $('#sRtmp').textContent = setup.rtmpServer;
+  $('#sKey').textContent = setup.streamKey;
+  $('#sSrtV').textContent = setup.srtVerticalUrl;
+  $('#sRtmpV').textContent = setup.rtmpVerticalServer;
+  $('#nUrl').textContent = setup.nasUrl;
+  $('#nUser').textContent = setup.nasUser;
+  $('#nPw').textContent = setup.nasPassword;
+}
+
+$('#qualForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  settings = await call('PUT', '/api/settings', {
+    quality: $('#sQuality').value, backupSlate: $('#sSlate').checked,
+    slateAfterSeconds: Number($('#sSlateAfter').value), verticalSource: $('#sVert').value,
+  });
+  renderAll(); toast('Saved');
+}));
+$('#alertForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  settings = await call('PUT', '/api/settings', { alerts: {
+    ntfyTopic: $('#aTopic').value, lowBitrateKbps: Number($('#aLow').value),
+    onInputDrop: $('#aDrop').checked, onLowBitrate: $('#aLowOn').checked, onDestinationFail: $('#aDest').checked,
+    pushoverUser: $('#aPoUser').value, pushoverToken: $('#aPoToken').value,
+  } });
+  renderAll(); toast('Saved');
+}));
+$('#testAlert').addEventListener('click', tryDo(async () => { await call('POST', '/api/alerts/test'); toast('Test alert sent — check your phone'); }));
+
+function refreshSlatePreview() { $('#slatePreview').src = '/api/slate-image/main.png?' + Date.now(); }
+$('#slateFile').addEventListener('change', tryDo(async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  toast('Uploading…');
+  await call('POST', '/api/slate-image', undefined, f);
+  refreshSlatePreview(); toast('Slate updated');
+  e.target.value = '';
+}));
+$('#slateReset').addEventListener('click', tryDo(async () => { await call('POST', '/api/slate-image/reset'); refreshSlatePreview(); toast('Default slate restored'); }));
+
+document.addEventListener('click', (e) => {
+  const id = e.target.dataset?.copy;
+  if (!id) return;
+  const text = $('#' + id).textContent;
+  (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => toast('Copied'), () => {
+    const r = document.createRange(); r.selectNodeContents($('#' + id));
+    getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected — tap Copy');
+  });
+});
+
+// ---------- start ----------
+function renderAll() { renderStatus(); renderDestinations(); renderSettings(); }
+
+async function refresh() {
+  try { status = await call('GET', '/api/status'); renderStatus(); }
+  catch (e) { if (e.message !== 'Please log in.') $('#onAir').textContent = 'NO CONNECTION'; }
+}
+
+async function start() {
+  [settings, status, setup] = await Promise.all([call('GET', '/api/settings'), call('GET', '/api/status'), call('GET', '/api/setup')]);
+  $('#login').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  renderAll(); renderSetup(); refreshSlatePreview();
+  let tab = 'live';
+  try { tab = localStorage.getItem('aux33tab') || 'live'; } catch { /* private mode */ }
+  $(`nav button[data-tab="${tab}"]`)?.click();
+  clearInterval(window.poll);
+  window.poll = setInterval(refresh, 2000);
+}
+
+start().catch(() => showLogin());

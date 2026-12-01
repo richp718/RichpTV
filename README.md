@@ -19,3 +19,6 @@ The newest file is always at:
 https://github.com/<your-username>/<repo-name>/releases/latest/download/RichpTV.apk
 
 Type that link into the Downloader app on your Fire TV or Google TV to install it.
+
+## AUX33 Streamer
+This repository also holds **AUX33 Streamer**, a self-hosted multistreaming server (Restream replacement). See [aux33-streamer/README.md](aux33-streamer/README.md).

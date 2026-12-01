@@ -1,0 +1,276 @@
+// AUX33 Streamer control app: web page + API.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { config, streams } from './config.js';
+import * as store from './store.js';
+import * as engine from './engine.js';
+import * as rec from './recordings.js';
+import * as alerts from './alerts.js';
+import { ensureSlates, setCustomSlate, resetSlate, slateFile } from './slate.js';
+import { log, warn } from './log.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const COOKIE = 'aux33';
+const SESSION_DAYS = 30;
+
+if (!config.adminPassword) { console.error('ADMIN_PASSWORD is not set in .env'); process.exit(1); }
+if (!config.ingestKey) { console.error('INGEST_KEY is not set in .env'); process.exit(1); }
+
+// ---------- login ----------
+const signKey = crypto.createHash('sha256').update(config.internalSecret + '|' + config.adminPassword).digest();
+const sign = (v) => crypto.createHmac('sha256', signKey).update(v).digest('base64url');
+function makeToken() { const t = String(Date.now()); return `${t}.${sign(t)}`; }
+function validToken(tok) {
+  if (!tok) return false;
+  const [t, sig] = tok.split('.');
+  if (!t || !sig) return false;
+  const good = sign(t);
+  if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return false;
+  return Date.now() - Number(t) < SESSION_DAYS * 86400_000;
+}
+function cookies(req) {
+  return Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2));
+}
+const loggedIn = (req) => validToken(cookies(req)[COOKIE]);
+function samePassword(a, b) {
+  const x = crypto.createHash('sha256').update(String(a)).digest();
+  const y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+const failedLogins = new Map(); // ip -> [times]
+function clientIp(req) { return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress; }
+
+// ---------- helpers ----------
+function send(res, code, body, headers = {}) {
+  const isObj = typeof body === 'object' && !Buffer.isBuffer(body);
+  res.writeHead(code, { 'Content-Type': isObj ? 'application/json' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(isObj ? JSON.stringify(body) : body);
+}
+function readBody(req, limit = 1_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('That file is too big.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+async function json(req) { const b = await readBody(req); return b.length ? JSON.parse(b.toString()) : {}; }
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+function serveStatic(req, res, urlPath) {
+  const file = path.join(PUBLIC, urlPath === '/' ? 'index.html' : urlPath);
+  if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  fs.createReadStream(file).pipe(res);
+  return true;
+}
+
+function sendFile(req, res, file, { download = false, type = 'video/mp4' } = {}) {
+  const size = fs.statSync(file).size;
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  if (download) headers['Content-Disposition'] = `attachment; filename="${path.basename(file).replace(/"/g, '')}"`;
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {
+    const start = m[1] ? Number(m[1]) : size - Number(m[2]);
+    const end = m[1] && m[2] ? Number(m[2]) : size - 1;
+    if (start >= size || end >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    fs.createReadStream(file, { start, end }).pipe(res);
+  } else {
+    res.writeHead(200, { ...headers, 'Content-Length': size });
+    fs.createReadStream(file).pipe(res);
+  }
+}
+
+// Stream keys are shown as "••••1234" so nobody can read them over your shoulder.
+const mask = (k) => (k ? '••••' + k.slice(-4) : '');
+function publicDest(d) { return { ...d, key: mask(d.key), hasKey: !!d.key }; }
+
+function publicSettings() {
+  const s = store.get();
+  return {
+    destinations: s.destinations.map(publicDest),
+    quality: s.quality,
+    backupSlate: s.backupSlate,
+    slateAfterSeconds: s.slateAfterSeconds,
+    verticalSource: s.verticalSource,
+    alerts: { ...s.alerts, pushoverToken: s.alerts.pushoverToken ? mask(s.alerts.pushoverToken) : '' },
+  };
+}
+
+function setupInfo() {
+  const host = config.publicIp;
+  return {
+    srtUrl: `srt://${host}:8890?streamid=publish:${streams.live()}`,
+    srtVerticalUrl: `srt://${host}:8890?streamid=publish:${streams.vertical()}`,
+    rtmpServer: `rtmp://${host}:1935/live`,
+    rtmpVerticalServer: `rtmp://${host}:1935/vertical`,
+    streamKey: config.ingestKey,
+    controlPage: `https://${config.publicHost}`,
+    nasUrl: `https://${config.publicHost}/nas/`,
+    nasUser: config.nasUser,
+    nasPassword: config.nasPassword,
+  };
+}
+
+const cleanDest = (b, old = {}) => ({
+  id: old.id || crypto.randomUUID(),
+  name: String(b.name ?? old.name ?? '').slice(0, 40) || 'Destination',
+  platform: ['youtube', 'facebook', 'instagram', 'custom'].includes(b.platform) ? b.platform : old.platform || 'custom',
+  url: String(b.url ?? old.url ?? '').trim(),
+  // a key that still looks masked means "unchanged"
+  key: b.key === undefined || String(b.key).startsWith('••••') ? old.key || '' : String(b.key).trim(),
+  feed: b.feed === 'vertical' ? 'vertical' : b.feed === 'main' ? 'main' : old.feed || 'main',
+  enabled: b.enabled ?? old.enabled ?? true,
+});
+
+// ---------- routes ----------
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  const m = req.method;
+
+  // Media server asks us: "may this connection publish/read?" (internal only, never via the public site)
+  if (p === '/internal/mediamtx-auth' && m === 'POST') {
+    if (req.headers['x-forwarded-for']) return send(res, 404, 'not found');
+    const a = await json(req);
+    const isApp = a.user === 'app' && samePassword(a.password || '', config.internalSecret);
+    if (isApp) return send(res, 200, 'ok');
+    if (a.action === 'publish' && (a.path === streams.live() || a.path === streams.vertical())) return send(res, 200, 'ok');
+    return send(res, 401, 'no');
+  }
+
+  if (p === '/api/login' && m === 'POST') {
+    const ip = clientIp(req);
+    const recent = (failedLogins.get(ip) || []).filter((t) => Date.now() - t < 15 * 60_000);
+    if (recent.length >= 10) return send(res, 429, { error: 'Too many wrong passwords. Wait 15 minutes.' });
+    const { password } = await json(req);
+    if (!samePassword(password || '', config.adminPassword)) {
+      recent.push(Date.now()); failedLogins.set(ip, recent);
+      return send(res, 401, { error: 'Wrong password.' });
+    }
+    failedLogins.delete(ip);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=${makeToken()}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
+  }
+  if (p === '/api/logout' && m === 'POST') {
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  }
+
+  if (p.startsWith('/api/')) {
+    if (!loggedIn(req)) return send(res, 401, { error: 'Please log in.' });
+    return api(req, res, url, p, m);
+  }
+
+  if (m === 'GET' && serveStatic(req, res, p)) return;
+  if (m === 'GET') return serveStatic(req, res, '/');
+  return send(res, 404, 'not found');
+}
+
+async function api(req, res, url, p, m) {
+  let mm;
+  if (p === '/api/status' && m === 'GET') return send(res, 200, engine.status());
+  if (p === '/api/settings' && m === 'GET') return send(res, 200, publicSettings());
+  if (p === '/api/setup' && m === 'GET') return send(res, 200, setupInfo());
+
+  if (p === '/api/settings' && m === 'PUT') {
+    const b = await json(req);
+    const s = store.get();
+    if (s.live && (('quality' in b && b.quality !== s.quality) || ('backupSlate' in b && b.backupSlate !== s.backupSlate) || ('verticalSource' in b && b.verticalSource !== s.verticalSource))) {
+      return send(res, 409, { error: 'Change quality, backup slate and vertical source when you are not live.' });
+    }
+    store.update((st) => {
+      if (b.quality && store.QUALITY[b.quality]) st.quality = b.quality;
+      if (typeof b.backupSlate === 'boolean') st.backupSlate = b.backupSlate;
+      if (b.slateAfterSeconds) st.slateAfterSeconds = Math.min(30, Math.max(1, Number(b.slateAfterSeconds) || 2));
+      if (['crop', 'separate'].includes(b.verticalSource)) st.verticalSource = b.verticalSource;
+      if (b.alerts) {
+        const a = b.alerts;
+        for (const k of ['ntfyTopic', 'ntfyServer', 'pushoverUser']) if (typeof a[k] === 'string') st.alerts[k] = a[k].trim();
+        if (typeof a.pushoverToken === 'string' && !a.pushoverToken.startsWith('••••')) st.alerts.pushoverToken = a.pushoverToken.trim();
+        if (a.lowBitrateKbps) st.alerts.lowBitrateKbps = Math.max(100, Number(a.lowBitrateKbps) || 1500);
+        for (const k of ['onInputDrop', 'onLowBitrate', 'onDestinationFail']) if (typeof a[k] === 'boolean') st.alerts[k] = a[k];
+      }
+    });
+    return send(res, 200, publicSettings());
+  }
+
+  if (p === '/api/destinations' && m === 'POST') {
+    const d = cleanDest(await json(req));
+    store.update((st) => st.destinations.push(d));
+    await engine.destinationsChanged();
+    return send(res, 200, publicSettings());
+  }
+  if ((mm = /^\/api\/destinations\/([\w-]+)$/.exec(p))) {
+    const id = mm[1];
+    const old = store.get().destinations.find((d) => d.id === id);
+    if (!old) return send(res, 404, { error: 'Not found' });
+    if (m === 'PUT') {
+      const d = cleanDest(await json(req), old);
+      store.update((st) => { st.destinations = st.destinations.map((x) => (x.id === id ? d : x)); });
+    } else if (m === 'DELETE') {
+      store.update((st) => { st.destinations = st.destinations.filter((x) => x.id !== id); });
+    } else return send(res, 405, { error: 'no' });
+    await engine.destinationsChanged();
+    return send(res, 200, publicSettings());
+  }
+
+  if (p === '/api/live' && m === 'POST') {
+    const b = await json(req);
+    try { await engine.goLive(b.eventName); } catch (e) { return send(res, 400, { error: e.message }); }
+    return send(res, 200, engine.status());
+  }
+  if (p === '/api/end' && m === 'POST') { await engine.end(); return send(res, 200, engine.status()); }
+  if (p === '/api/slate' && m === 'POST') { engine.setForceSlate((await json(req)).on); return send(res, 200, engine.status()); }
+
+  if (p === '/api/slate-image' && m === 'POST') {
+    const buf = await readBody(req, 25_000_000);
+    try { await setCustomSlate(buf); } catch { return send(res, 400, { error: 'That picture could not be read. Use a PNG or JPG.' }); }
+    await engine.slateChanged();
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/slate-image/reset' && m === 'POST') { await resetSlate(); await engine.slateChanged(); return send(res, 200, { ok: true }); }
+  if ((mm = /^\/api\/slate-image\/(main|vertical)\.png$/.exec(p)) && m === 'GET') {
+    return sendFile(req, res, slateFile(mm[1]), { type: 'image/png' });
+  }
+
+  if (p === '/api/alerts/test' && m === 'POST') {
+    const results = await alerts.send('Test alert', 'If you can read this on your phone, alerts are working.', { key: 'test-' + Date.now(), priority: 'default', tags: 'bell' });
+    const ok = (results || []).some((r) => r.status === 'fulfilled' && r.value.ok);
+    return send(res, ok ? 200 : 400, ok ? { ok: true } : { error: 'Could not send. Check the topic name / Pushover keys.' });
+  }
+
+  if (p === '/api/recordings' && m === 'GET') {
+    const strip = (x) => ({ file: x.file, size: x.size, start: x.start, modified: x.modified });
+    return send(res, 200, {
+      finished: rec.finished(),
+      pieces: [...rec.pieces('live').map(strip).map((x) => ({ ...x, kind: 'live' })), ...rec.pieces('vertical').map(strip).map((x) => ({ ...x, kind: 'vertical' }))].sort((a, b) => b.start - a.start),
+      events: engine.events().slice(0, 50),
+      joining: rec.jobStatus(),
+      disk: await rec.diskFree(),
+    });
+  }
+  if (p === '/api/recordings/join' && m === 'POST') {
+    const b = await json(req);
+    rec.joinEvent({ name: b.name || 'Joined', from: Number(b.from) || 0, to: Number(b.to) || Date.now() });
+    return send(res, 200, { ok: true });
+  }
+  if ((mm = /^\/api\/recordings\/(finished|live|vertical)\/(.+)$/.exec(p))) {
+    const file = rec.resolve(mm[1], decodeURIComponent(mm[2]));
+    if (!file) return send(res, 404, { error: 'Not found' });
+    if (m === 'GET') return sendFile(req, res, file, { download: url.searchParams.has('download') });
+    if (m === 'DELETE') { fs.unlinkSync(file); return send(res, 200, { ok: true }); }
+  }
+  return send(res, 404, { error: 'Unknown request' });
+}
+
+// ---------- start ----------
+store.load();
+await ensureSlates();
+http.createServer((req, res) => {
+  handle(req, res).catch((e) => { warn('request failed', req.url, e.message); if (!res.headersSent) send(res, 500, { error: e.message }); });
+}).listen(config.port, () => log(`AUX33 Streamer control page listening on ${config.port}`));
+engine.startMonitor();
+engine.resume();
