@@ -79,12 +79,14 @@ If Facebook ever stops working (for example after you change your Facebook passw
 - **Instagram** chat can't be shown — Instagram doesn't allow other apps to read it.
 
 ## Watching the stream from the control page
-Both the **Live** and **Chat** tabs have a **Preview** player (tap **Watch**). It shows exactly what
+Tap **Watch** (Live or Chat tab): a player opens at the top of the page and **stays there while you switch tabs**, so you can watch and chat at the same time. **Smaller** shrinks it, **✕** closes it. It shows exactly what
 viewers see — venue feed or slate, plus any comment you put on screen — a few seconds behind.
 Before you Go Live it shows the incoming venue feed, so you can check the YoloBox is sending.
 - **Low data (360p)**: about 0.7 Mbps — use this on a phone over LTE.
 - **Full quality**: the real broadcast (up to ~6 Mbps) — fine on Wi-Fi.
-Sound starts muted; tap **Sound on**. The preview stops by itself when you leave the tab.
+Sound starts muted; tap **Sound on**.
+
+**Clip that** is on both the Live and Chat tabs. Each clip shows up under **Recent clips** right there with **Watch**, **Download** and **Delete** (it takes a minute or two to make, then captions are added).
 
 ## Test checklist
 - [ ] Settings shows **Connected** for YouTube and Facebook.

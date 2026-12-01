@@ -24,6 +24,7 @@
 </div>
 
 <div id="app" class="hidden">
+  <div class="topbar">
   <header>
     <div class="brand">AUX33 <span>Streamer</span></div>
     <div id="onAir" class="pill off">OFF AIR</div>
@@ -37,6 +38,18 @@
     <button data-tab="rec">Recordings</button>
     <button data-tab="set">Settings</button>
   </nav>
+  <div id="dock" class="hidden">
+    <video playsinline muted></video>
+    <div class="dock-bar">
+      <span class="pv-src small muted"></span>
+      <button class="btn pv-mute" type="button">Sound on</button>
+      <select class="pv-q"><option value="low">Low data</option><option value="full">Full quality</option></select>
+      <button class="btn pv-min" type="button">Smaller</button>
+      <button class="btn pv-close" type="button" aria-label="Close preview">✕</button>
+    </div>
+    <div class="pv-msg small muted"></div>
+  </div>
+  </div>
 
   <main>
     <!-- LIVE -->
@@ -53,15 +66,9 @@
         <div id="progText" class="muted">Press Go Live to start the broadcast.</div>
       </div>
 
-      <div class="card preview-card">
-        <div class="row between"><h2>Preview</h2><span class="muted small pv-src"></span></div>
-        <div class="pv-box hidden"><video playsinline muted></video></div>
-        <div class="row gap pv-ctl">
-          <button class="btn primary pv-start" type="button">Watch</button>
-          <button class="btn pv-mute hidden" type="button">Sound on</button>
-          <select class="pv-q"><option value="low">Low data (360p)</option><option value="full">Full quality</option></select>
-        </div>
-        <p class="muted small pv-msg">Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.</p>
+      <div class="card watch-card">
+        <div class="row between"><div><h2>Preview</h2><div class="muted small">What viewers see, a few seconds behind. Stays open while you switch tabs.</div></div>
+        <button class="btn primary" data-watch type="button">Watch</button></div>
       </div>
 
       <div class="card" id="goCard">
@@ -89,7 +96,7 @@
         <button id="endBtn" class="btn danger wide">End event</button>
       </div>
 
-      <div class="card hidden" id="clipCard">
+      <div class="card hidden clip-card" id="clipCard">
         <h2>Clip that</h2>
         <p class="muted small">Saves the last moments as a landscape clip and a vertical clip for Shorts / Reels / TikTok.</p>
         <div class="clips">
@@ -97,6 +104,7 @@
           <button class="btn clip" data-clip="60">Last<br><b>60s</b></button>
           <button class="btn clip" data-clip="90">Last<br><b>90s</b></button>
         </div>
+        <div class="recent-clips"></div>
       </div>
 
       <div class="card hidden" id="viewersCard">
@@ -118,15 +126,18 @@
 
     <!-- CHAT -->
     <section id="tab-chat" class="hidden">
-      <div class="card preview-card">
-        <div class="row between"><h2>Preview</h2><span class="muted small pv-src"></span></div>
-        <div class="pv-box hidden"><video playsinline muted></video></div>
-        <div class="row gap pv-ctl">
-          <button class="btn primary pv-start" type="button">Watch</button>
-          <button class="btn pv-mute hidden" type="button">Sound on</button>
-          <select class="pv-q"><option value="low">Low data (360p)</option><option value="full">Full quality</option></select>
+      <div class="card watch-card">
+        <div class="row between"><div><h2>Preview</h2><div class="muted small">What viewers see, a few seconds behind. Stays open while you switch tabs.</div></div>
+        <button class="btn primary" data-watch type="button">Watch</button></div>
+      </div>
+      <div class="card hidden clip-card">
+        <h2>Clip that</h2>
+        <div class="clips">
+          <button class="btn clip" data-clip="30">Last<br><b>30s</b></button>
+          <button class="btn clip" data-clip="60">Last<br><b>60s</b></button>
+          <button class="btn clip" data-clip="90">Last<br><b>90s</b></button>
         </div>
-        <p class="muted small pv-msg">Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.</p>
+        <div class="recent-clips"></div>
       </div>
       <div class="card hidden" id="featBar">
         <div class="row between"><h2>On screen now</h2><button class="btn danger" id="featHide">Hide</button></div>

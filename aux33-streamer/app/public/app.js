@@ -122,7 +122,7 @@ function renderStatus() {
 
   // go live / end controls
   $('#goCard').classList.toggle('hidden', s.live);
-  $('#clipCard').classList.toggle('hidden', !(s.source !== 'video' || !s.live) || !(s.input.ready || s.live));
+  $$('.clip-card').forEach((c) => c.classList.toggle('hidden', !(s.source !== 'video' || !s.live) || !(s.input.ready || s.live)));
   $('#nextSched').textContent = s.nextScheduled ? `Next scheduled: "${s.nextScheduled.eventName || 'Stream'}" at ${dateTime12(s.nextScheduled.at)}` : '';
   $('#liveCtl').classList.toggle('hidden', !s.live);
   if (s.live) {
@@ -386,6 +386,7 @@ async function start() {
   $('#app').classList.remove('hidden');
   renderAll(); renderSetup(); refreshSlatePreview();
   loadVideos().catch(() => {});
+  loadRecentClips().catch(() => {});
   let tab = 'live';
   try { tab = localStorage.getItem('aux33tab') || 'live'; } catch { /* private mode */ }
   $(`nav button[data-tab="${tab}"]`)?.click();
@@ -394,17 +395,6 @@ async function start() {
 }
 
 start().catch(() => showLogin());
-
-// ---------- Clip that ----------
-$('#clipCard').addEventListener('click', tryDo(async (e) => {
-  const b = e.target.closest('[data-clip]');
-  if (!b) return;
-  b.disabled = true;
-  try {
-    await call('POST', '/api/clip', { seconds: Number(b.dataset.clip) });
-    toast(`Clip saving — find it on the Recordings tab`);
-  } finally { setTimeout(() => { b.disabled = false; }, 3000); }
-}));
 
 // ---------- source + preset pickers on the Live tab ----------
 $('#sourcePick').addEventListener('change', () => $('#videoPickWrap').classList.toggle('hidden', $('#sourcePick').value !== 'video'));
@@ -839,73 +829,146 @@ $('#tab-rec').addEventListener('click', tryDo(async (e) => {
   } catch (err) { e.target.disabled = false; e.target.textContent = 'Post'; throw err; }
 }));
 
-// ---------- live preview ----------
-const players = new Map(); // card -> { hls, retry, on }
-const PV_HINT = 'Shows what viewers see (a few seconds behind). Before Go Live it shows the venue feed.';
-function pvMsg(card, t) { card.querySelector('.pv-msg').textContent = t; }
-async function startPreview(card) {
-  stopPreview(card, true);
-  const video = card.querySelector('video');
-  const quality = card.querySelector('.pv-q').value;
-  const st = { hls: null, retry: null, on: true };
-  players.set(card, st);
-  card.querySelector('.pv-box').classList.remove('hidden');
-  card.querySelector('.pv-start').textContent = 'Stop';
-  card.querySelector('.pv-mute').classList.remove('hidden');
-  pvMsg(card, 'Connecting…');
+// ---------- live preview: one player pinned under the tabs (stays while you switch tabs) ----------
+const dock = { hls: null, retry: null, on: false };
+const dockEl = () => $('#dock');
+function dockMsg(t) { $('#dock .pv-msg').textContent = t; }
+async function startPreview() {
+  stopPreview(true);
+  dock.on = true;
+  const video = $('#dock video');
+  const quality = $('#dock .pv-q').value;
+  dockEl().classList.remove('hidden');
+  $$('[data-watch]').forEach((b) => { b.textContent = 'Watching'; });
+  dockMsg('Connecting…');
   const retry = (why) => {
-    if (!st.on) return;
-    pvMsg(card, why || 'Waiting for video… (is the venue feed connected?)');
-    clearTimeout(st.retry);
-    st.retry = setTimeout(() => { if (st.on) startPreview(card); }, 4000);
+    if (!dock.on) return;
+    dockMsg(why || 'Waiting for video… (is the venue feed connected?)');
+    clearTimeout(dock.retry);
+    dock.retry = setTimeout(() => { if (dock.on) startPreview(); }, 4000);
   };
   let r;
   try { r = await call('POST', '/api/preview/start', { quality }); } catch (e) { retry(e.message); return; }
-  if (!st.on) return;
-  card.querySelector('.pv-src').textContent = r.source === 'program' ? 'What viewers see' : 'Venue feed (not live yet)';
-  video.onplaying = () => pvMsg(card, (quality === 'low' ? 'Low-data' : 'Full-quality') + ' preview, a few seconds behind live.');
+  if (!dock.on) return;
+  $('#dock .pv-src').textContent = r.source === 'program' ? 'What viewers see' : 'Venue feed (not live yet)';
+  video.onplaying = () => dockMsg('');
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2, manifestLoadingMaxRetry: 6 });
-    st.hls = hls;
-    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { hls.destroy(); st.hls = null; retry(); } });
+    dock.hls = hls;
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { hls.destroy(); dock.hls = null; retry(); } });
     hls.loadSource(r.url);
     hls.attachMedia(video);
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = r.url;
     video.onerror = () => retry();
-  } else { pvMsg(card, 'This browser cannot play the preview.'); return; }
+  } else { dockMsg('This browser cannot play the preview.'); return; }
   video.play().catch(() => {});
 }
-function stopPreview(card, restarting) {
-  const st = players.get(card);
-  if (!st) return;
-  st.on = false; clearTimeout(st.retry);
-  if (st.hls) st.hls.destroy();
-  const v = card.querySelector('video');
+function stopPreview(restarting) {
+  dock.on = false; clearTimeout(dock.retry);
+  if (dock.hls) { dock.hls.destroy(); dock.hls = null; }
+  const v = $('#dock video');
   v.pause(); v.src = ''; v.load();
-  players.delete(card);
   if (restarting) return;
-  card.querySelector('.pv-box').classList.add('hidden');
-  card.querySelector('.pv-start').textContent = 'Watch';
-  card.querySelector('.pv-mute').classList.add('hidden');
-  card.querySelector('.pv-src').textContent = '';
-  pvMsg(card, PV_HINT);
+  dockEl().classList.add('hidden');
+  $$('[data-watch]').forEach((b) => { b.textContent = 'Watch'; });
 }
-$$('.preview-card').forEach((card) => {
-  card.querySelector('.pv-start').addEventListener('click', () => (players.has(card) ? stopPreview(card) : startPreview(card)));
-  card.querySelector('.pv-q').addEventListener('change', () => { if (players.has(card)) startPreview(card); });
-  card.querySelector('.pv-mute').addEventListener('click', (e) => {
-    const v = card.querySelector('video'); v.muted = !v.muted;
-    e.target.textContent = v.muted ? 'Sound on' : 'Sound off';
-  });
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-watch]')) { if (dock.on) stopPreview(); else startPreview(); }
 });
-// stop players on hidden tabs (saves data), and switch source when going live / ending
-$$('nav button').forEach((b) => b.addEventListener('click', () => {
-  for (const card of [...players.keys()]) if (card.closest('section').classList.contains('hidden')) stopPreview(card);
-}));
+$('#dock .pv-close').addEventListener('click', () => stopPreview());
+$('#dock .pv-q').addEventListener('change', () => { if (dock.on) startPreview(); });
+$('#dock .pv-mute').addEventListener('click', (e) => {
+  const v = $('#dock video'); v.muted = !v.muted;
+  e.target.textContent = v.muted ? 'Sound on' : 'Sound off';
+});
+$('#dock .pv-min').addEventListener('click', (e) => {
+  const small = dockEl().classList.toggle('mini');
+  e.target.textContent = small ? 'Bigger' : 'Smaller';
+});
+// when going live / ending, the picture source changes: reconnect
 let lastProgram = null;
 setInterval(() => {
   const now = !!(status && status.program);
-  if (lastProgram !== null && now !== lastProgram) for (const card of [...players.keys()]) startPreview(card);
+  if (lastProgram !== null && now !== lastProgram && dock.on) startPreview();
   lastProgram = now;
 }, 2000);
+
+// ---------- Clip that + recent clips (Live and Chat tabs) ----------
+document.addEventListener('click', tryDo(async (e) => {
+  const b = e.target.closest('[data-clip]');
+  if (!b) return;
+  $$('[data-clip]').forEach((x) => { x.disabled = true; });
+  try {
+    await call('POST', '/api/clip', { seconds: Number(b.dataset.clip) });
+    toast('Clip saving — it appears under Recent clips in a moment');
+    setTimeout(() => loadRecentClips().catch(() => {}), 1500);
+  } finally { setTimeout(() => $$('[data-clip]').forEach((x) => { x.disabled = false; }), 3000); }
+}));
+
+let recentTimer = null;
+async function loadRecentClips() {
+  clearTimeout(recentTimer);
+  const r = await call('GET', '/api/recordings');
+  const since = Date.now() - 6 * 3600_000;
+  const groups = new Map();
+  for (const c of r.clips) {
+    if (c.modified < since) continue;
+    const base = c.file.replace(/ vertical( captions)?\.mp4$/, '.mp4');
+    const g = groups.get(base) || { base, at: c.modified };
+    if (/ vertical captions\.mp4$/.test(c.file)) g.caps = c.file;
+    else if (/ vertical\.mp4$/.test(c.file)) g.tall = c.file;
+    else g.wide = c.file;
+    g.at = Math.max(g.at, c.modified);
+    groups.set(base, g);
+  }
+  // clips still being made
+  for (const [label, state] of Object.entries(r.joining)) {
+    if (state !== 'working' || !/ \d+s( vertical captions)?\.mp4$/.test(label)) continue;
+    const base = label.replace(/ vertical captions\.mp4$/, '.mp4');
+    const g = groups.get(base) || { base, at: Date.now() };
+    g.working = /captions/.test(label) ? 'Adding captions…' : 'Making the clip (a minute or two)…';
+    groups.set(base, g);
+  }
+  const list = [...groups.values()].sort((a, b) => b.at - a.at).slice(0, 4);
+  const url = (f) => `/api/recordings/clips/${encodeURIComponent(f)}`;
+  const html = list.map((g) => {
+    const best = g.caps || g.tall || g.wide;
+    const len = (/ (\d+)s\.mp4$/.exec(g.base) || [])[1];
+    return `<div class="rc" data-base="${esc(g.base)}">
+      <div class="row between"><div class="small"><b>${time12(g.at)}</b> · ${len ? len + 's' : ''} ${g.working ? `<span class="tag slate">${esc(g.working)}</span>` : (g.caps ? '<span class="tag live">with captions</span>' : '')}</div></div>
+      <div class="row gap rc-btns">
+        ${best ? `<button class="btn" data-rcwatch="${esc(url(best))}">Watch</button><a class="btn" href="${url(best)}?download=1">Download</a>` : ''}
+        ${g.wide ? `<button class="btn danger" data-rcdel='${esc(JSON.stringify([g.wide, g.tall, g.caps].filter(Boolean)))}'>Delete</button>` : ''}
+      </div><div class="rc-player hidden"></div></div>`;
+  }).join('');
+  $$('.recent-clips').forEach((el) => {
+    const open = el.querySelector('.rc-player:not(.hidden)')?.closest('.rc')?.dataset.base;
+    el.innerHTML = html ? `<div class="muted small" style="margin-top:10px">Recent clips</div>${html}` : '';
+    if (open) { const rc = [...el.querySelectorAll('.rc')].find((x) => x.dataset.base === open); rc?.querySelector('[data-rcwatch]')?.click(); }
+  });
+  const busy = list.some((g) => g.working);
+  const visible = !$('#tab-live').classList.contains('hidden') || !$('#tab-chat').classList.contains('hidden');
+  if (visible && (busy || status?.live)) recentTimer = setTimeout(() => loadRecentClips().catch(() => {}), busy ? 4000 : 15000);
+}
+document.addEventListener('click', tryDo(async (e) => {
+  const w = e.target.dataset?.rcwatch;
+  if (w) {
+    const p = e.target.closest('.rc').querySelector('.rc-player');
+    const opening = p.classList.contains('hidden');
+    $$('.rc-player').forEach((x) => { x.innerHTML = ''; x.classList.add('hidden'); });
+    if (opening) {
+      p.classList.remove('hidden');
+      p.innerHTML = `<video controls playsinline autoplay src="${esc(w)}" class="${/vertical/.test(w) ? 'tall' : ''}"></video>`;
+    }
+  }
+  const d = e.target.dataset?.rcdel;
+  if (d) {
+    if (!confirm('Delete this clip?')) return;
+    for (const f of JSON.parse(d)) await call('DELETE', `/api/recordings/clips/${encodeURIComponent(f)}`).catch(() => {});
+    loadRecentClips();
+  }
+}));
+$$('nav button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.tab === 'live' || b.dataset.tab === 'chat') loadRecentClips().catch(() => {});
+}));
