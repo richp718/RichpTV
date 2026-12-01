@@ -102,6 +102,8 @@ export class Switcher extends EventEmitter {
       drops: this.stats.drops,
       encoderSlow: this.stats.encoderSlow,
       encoder: this.encoderKind || encoderType(),
+      framesOut: this.stats.framesOut,
+      audio: this.levels || { l: -90, r: -90 },
     };
   }
 
@@ -339,7 +341,26 @@ export class Switcher extends EventEmitter {
     }
     enc.stdin.write(video);
     enc.stdio[3].write(audio || this.silence);
+    this.measureAudio(audio);
     this.stats.framesOut++;
+  }
+
+  // Loudest sample in each channel, reported a few times a second (for the audio meter).
+  measureAudio(buf) {
+    let l = this.peakL || 0; let r = this.peakR || 0;
+    if (buf) {
+      for (let i = 0; i + 3 < buf.length; i += 8) { // every 2nd stereo sample is plenty
+        const a = Math.abs(buf.readInt16LE(i)); const b = Math.abs(buf.readInt16LE(i + 2));
+        if (a > l) l = a; if (b > r) r = b;
+      }
+    }
+    this.peakL = l; this.peakR = r;
+    this.levelTicks = (this.levelTicks || 0) + 1;
+    if (this.levelTicks >= this.o.fps / 4) {
+      const db = (x) => (x > 0 ? Math.max(-90, Math.round(20 * Math.log10(x / 32768))) : -90);
+      this.levels = { l: db(l), r: db(r) };
+      this.peakL = this.peakR = 0; this.levelTicks = 0;
+    }
   }
 
   goSlate(reason) {

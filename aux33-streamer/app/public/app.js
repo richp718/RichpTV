@@ -65,13 +65,30 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
   $$('main section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
   try { localStorage.setItem('aux33tab', b.dataset.tab); } catch { /* private mode */ }
-  if (b.dataset.tab === 'rec') loadRecordings();
+  if (b.dataset.tab === 'rec' || b.dataset.tab === 'ai') loadRecordings();
+  placeDock();
   if (b.dataset.tab === 'plan') loadVideos().catch(() => {});
   if (b.dataset.tab === 'set') { checkUpdate(); checkAi(); loadConnections(); }
   if (b.dataset.tab === 'chat') loadChat();
 }));
 
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-goto]');
+  if (g) $(`nav button[data-tab="${g.dataset.goto}"]`)?.click();
+});
+const recVisible = () => !$('#tab-rec').classList.contains('hidden') || !$('#tab-ai').classList.contains('hidden');
+
+// small platform logos
+function platIcon(p) {
+  const box = (bg, inner) => `<span class="plat" style="background:${bg}">${inner}</span>`;
+  if (p === 'youtube') return box('#e11d48', '<svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z" fill="#fff"/></svg>');
+  if (p === 'facebook') return box('#2563eb', '<svg viewBox="0 0 24 24"><path d="M13.5 21v-7h2.4l.4-2.8h-2.8V9.4c0-.8.2-1.4 1.4-1.4h1.5V5.5c-.3 0-1.1-.1-2.2-.1-2.2 0-3.6 1.3-3.6 3.7v2.1H8.2V14h2.4v7z" fill="#fff"/></svg>');
+  if (p === 'instagram') return box('linear-gradient(45deg,#f59e0b,#e11d48,#9333ea)', '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="4"/><circle cx="12" cy="12" r="3.2"/></svg>');
+  return box('#374151', '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/></svg>');
+}
+
 // ---------- live tab ----------
+const frameHist = [];
 function renderStatus() {
   if (!status || !settings) return;
   const s = status;
@@ -98,27 +115,73 @@ function renderStatus() {
   }
 
   // program
-  const tag = $('#progTag');
-  if (!s.live) {
-    tag.className = 'tag'; tag.textContent = 'OFF';
-    $('#progText').textContent = 'Nothing is being sent to the platforms. Press Go Live to start.';
-  } else if (s.source === 'video' && s.program) {
+  let tagCls = 'tag'; let tagTxt = 'OFF'; let progTxt = 'Nothing is being sent to the platforms. Press Go Live to start.';
+  if (!s.live) { /* defaults */ } else if (s.source === 'video' && s.program) {
     const playing = s.program.mode === 'live';
-    tag.className = 'tag ' + (playing ? 'live' : 'slate'); tag.textContent = playing ? 'VIDEO' : 'SLATE';
-    $('#progText').textContent = playing ? `Playing "${s.videoFile}" as live.` : `Slate showing ("${s.videoFile}" ${s.program.inputUp ? 'is starting' : 'has finished'}).`;
+    tagCls = 'tag ' + (playing ? 'live' : 'slate'); tagTxt = playing ? 'VIDEO' : 'SLATE';
+    progTxt = playing ? `Playing "${s.videoFile}" as live.` : `Slate showing ("${s.videoFile}" ${s.program.inputUp ? 'is starting' : 'has finished'}).`;
   } else if (!s.backupSlate) {
-    tag.className = 'tag ' + (inp.ready ? 'live' : 'slate'); tag.textContent = inp.ready ? 'VENUE FEED' : 'NO FEED';
-    $('#progText').textContent = 'Backup slate is off: the venue feed goes straight to the platforms.';
+    tagCls = 'tag ' + (inp.ready ? 'live' : 'slate'); tagTxt = inp.ready ? 'VENUE FEED' : 'NO FEED';
+    progTxt = 'Backup slate is off: the venue feed goes straight to the platforms.';
   } else if (s.program) {
     const live = s.program.mode === 'live';
-    tag.className = 'tag ' + (live ? 'live' : 'slate');
-    tag.textContent = live ? 'VENUE FEED' : 'SLATE';
-    $('#progText').textContent = live
-      ? `Showing the venue feed${s.program.liveSince ? ' since ' + time12(s.program.liveSince) : ''}.`
-      : s.forceSlate ? 'Showing "We\'ll be right back" (you turned it on).'
-        : `Showing "We'll be right back" because the venue feed is down${s.program.slateSince ? ' (' + shortDur(s.now - s.program.slateSince) + ')' : ''}. It switches back by itself.`;
-    if (s.program.encoderSlow) $('#progText').textContent += ' ⚠ Server is struggling to keep up.';
+    tagCls = 'tag ' + (live ? 'live' : 'slate'); tagTxt = live ? 'VENUE FEED' : 'SLATE';
+    progTxt = live
+      ? `On air: the venue feed${s.program.liveSince ? ', since ' + time12(s.program.liveSince) : ''}.`
+      : s.forceSlate ? 'On air: "We\'ll be right back" (you turned it on).'
+        : `On air: "We'll be right back" — the venue feed is down${s.program.slateSince ? ' (' + shortDur(s.now - s.program.slateSince) + ')' : ''}. It switches back by itself.`;
+    if (s.program.encoderSlow) progTxt += ' ⚠ Server is struggling to keep up.';
   }
+  $$('[data-progtag]').forEach((t) => { t.className = tagCls + ' prog-tag'; t.textContent = tagTxt; });
+  $$('[data-progtext]').forEach((t) => { t.textContent = progTxt; });
+  const q = { '1080p30': '1080p · 30 FPS', '1080p60': '1080p · 60 FPS', '720p30': '720p · 30 FPS', '720p60': '720p · 60 FPS' }[s.quality] || '';
+  $$('[data-qtag]').forEach((t) => { t.textContent = q; });
+
+  // stat tiles
+  const prog = s.program;
+  const frames = prog?.framesOut || 0;
+  const lost = (prog?.framesFrozen || 0) + (prog?.drops || 0);
+  const pct = frames ? (lost / frames) * 100 : 0;
+  // health looks at the last 20 seconds only, so an old hiccup doesn't keep it red
+  if (!prog || frames < (frameHist.at(-1)?.out || 0)) frameHist.length = 0;
+  if (prog) { frameHist.push({ t: Date.now(), out: frames, lost }); while (frameHist.length > 1 && Date.now() - frameHist[0].t > 20000) frameHist.shift(); }
+  const f0 = frameHist[0];
+  const recentPct = f0 && frames > f0.out ? ((lost - f0.lost) / (frames - f0.out)) * 100 : 0;
+  let health = '—'; let hcls = ''; let hsub = s.live ? '' : 'Off air';
+  if (s.live) {
+    if (!inp.ready && s.source !== 'video') { health = 'No feed'; hcls = 'bad'; hsub = s.backupSlate ? 'Slate is on air' : 'Platforms may end the stream'; }
+    else if ((inp.kbps && inp.kbps < lowAt) || recentPct > 5) { health = 'Poor'; hcls = 'bad'; hsub = 'Weak venue upload'; }
+    else if (recentPct > 1 || prog?.encoderSlow) { health = 'Fair'; hcls = 'warn'; hsub = prog?.encoderSlow ? 'Server busy' : 'Some hiccups'; }
+    else { health = 'Excellent'; hcls = 'good'; hsub = 'All good'; }
+  } else if (inp.ready) { health = 'Ready'; hcls = 'good'; hsub = 'Venue feed connected'; }
+  $('#stHealth').textContent = health; $('#stHealth').className = 'v ' + hcls; $('#stHealthSub').textContent = hsub;
+  $('#stBitrate').innerHTML = inp.ready ? `${(inp.kbps / 1000).toFixed(1)}<small> Mbps</small>` : '—';
+  $('#stBitrateSub').textContent = inp.ready ? `In from the venue · ${inp.protocol || ''}` : 'No venue feed';
+  $('#stDropped').textContent = prog ? `${pct.toFixed(1)}%` : '—';
+  $('#stDropped').className = 'v ' + (prog ? (recentPct > 5 ? 'bad' : recentPct > 1 ? 'warn' : '') : '');
+  $('#stDroppedSub').textContent = prog ? `${lost} of ${frames} frames filled in` : 'While live';
+  $('#liveClock').textContent = s.live ? dur(s.now - s.liveSince) : '00:00:00';
+  $('#stDurSub').textContent = s.live ? 'Started ' + time12(s.liveSince) : (s.nextScheduled ? 'Next: ' + dateTime12(s.nextScheduled.at) : 'Not live');
+
+  // audio meter (the real broadcast sound)
+  const au = prog?.audio;
+  for (const ch of ['l', 'r']) {
+    const db = au ? au[ch] : null;
+    const pctv = db === null || db <= -60 ? 0 : Math.min(100, ((db + 60) / 60) * 100);
+    $$(`[data-vu="${ch}"]`).forEach((b) => { b.style.width = pctv + '%'; b.className = db > -6 ? 'hot' : db > -18 ? 'warm' : ''; });
+    $$(`[data-vudb="${ch}"]`).forEach((t) => { t.textContent = db === null ? '—' : db <= -60 ? 'silent' : `${db} dB`; });
+  }
+
+  // recording card
+  $('#recDot').className = 'dot ' + (inp.ready ? 'red rec-blink' : 'grey');
+  $('#recState').textContent = inp.ready ? 'Recording' : 'Waiting for the venue feed';
+  $('#recSub').textContent = (s.disk ? `${s.disk.freeGB >= 1000 ? (s.disk.freeGB / 1000).toFixed(2) + ' TB' : s.disk.freeGB + ' GB'} free · ` : '') + 'Every stream is recorded in original quality';
+
+  // header buttons + sidebar footer
+  $('#headGo').classList.toggle('hidden', s.live);
+  $('#headEnd').classList.toggle('hidden', !s.live);
+  $('#sideState').textContent = 'Server online';
+  $('#sideCpu').textContent = (s.cpu !== null && s.cpu !== undefined ? `Processor ${s.cpu}%` : '') + (s.encoder ? ` · ${s.encoder === 'hardware' ? 'video chip' : 'software'} encoding` : '');
 
   // go live / end controls
   $('#goCard').classList.toggle('hidden', s.live);
@@ -128,16 +191,17 @@ function renderStatus() {
   if (s.live) {
     $('#liveName').textContent = s.eventName || 'Live event';
     $('#liveSince').textContent = 'Started ' + time12(s.liveSince);
-    $('#liveClock').textContent = dur(s.now - s.liveSince);
-    const sb = $('#slateBtn');
-    sb.classList.toggle('active', s.forceSlate);
-    sb.textContent = s.forceSlate ? 'Slate is ON — tap to go back to the venue feed' : 'Show "Be right back" slate now';
-    sb.classList.toggle('hidden', !s.backupSlate);
   }
+  const sb = $('#slateBtn');
+  sb.closest('.mon-ctl').classList.toggle('hidden', !s.live || !s.backupSlate);
+  sb.classList.toggle('active', !!s.forceSlate);
+  sb.textContent = s.forceSlate ? 'Slate ON — tap to return' : 'Backup slate';
 
   // destinations on the live tab
   const byId = Object.fromEntries(s.destinations.map((d) => [d.id, d]));
   $('#noDests').classList.toggle('hidden', settings.destinations.length > 0);
+  const on = settings.destinations.filter((d) => d.enabled).length;
+  $('#destCount').textContent = settings.destinations.length ? `${on} of ${settings.destinations.length} on` : '';
   $('#liveDests').innerHTML = settings.destinations.map((d) => {
     const st = byId[d.id] || { state: 'idle' };
     let dot = 'grey'; let line = d.enabled ? 'Ready' : 'Off';
@@ -146,8 +210,8 @@ function renderStatus() {
       else if (st.state === 'retrying') { dot = 'red'; line = (st.lastError || 'Reconnecting') + ' — retrying'; }
       else { dot = 'amber'; line = 'Connecting…'; }
     }
-    return `<div class="dest"><span class="dot ${dot}"></span>
-      <div class="info"><b>${esc(d.name)}</b><div class="muted">${esc(line)}${d.feed === 'vertical' ? ' · vertical' : ''}</div></div>
+    return `<div class="dest">${platIcon(d.platform)}
+      <div class="info"><b>${esc(d.name)}</b><div class="muted"><span class="dot ${dot} sm"></span> ${esc(line)}${d.feed === 'vertical' ? ' · vertical' : ''}</div></div>
       <label class="switch"><input type="checkbox" data-toggle="${d.id}" ${d.enabled ? 'checked' : ''}><span></span></label></div>`;
   }).join('');
 
@@ -186,6 +250,11 @@ $('#goLive').addEventListener('click', tryDo(async () => {
   } finally { $('#goLive').disabled = false; }
 }));
 
+$('#headGo').addEventListener('click', () => {
+  if (!$('#eventName').value && !confirm('Go live without an event name? (It names the recording.)')) { $('#eventName').focus(); return; }
+  $('#goLive').click();
+});
+$('#headEnd').addEventListener('click', () => $('#endBtn').click());
 $('#endBtn').addEventListener('click', tryDo(async () => {
   if (!confirm('End the event? This stops the broadcast on every platform.')) return;
   status = await call('POST', '/api/end');
@@ -272,10 +341,10 @@ async function loadRecordings() {
   const clipJobs = Object.entries(r.joining).filter(([k, v]) => v === 'working' && !r.finished.some((f) => f.file === k) && !joining.includes(k)).map(([k]) => k);
   $('#clipList').innerHTML = clipJobs.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Making the clip…</div></div></div>`).join('')
     + (r.clips.map((f) => fileRow('clips', f.file, `${size(f.size)} · ${dateTime12(f.modified)}`)).join('') || (clipJobs.length ? '' : '<p class="muted small">Tap "Clip that" on the Live tab while streaming.</p>'));
-  if (clipJobs.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 4000);
+  if (clipJobs.length) setTimeout(() => recVisible() && loadRecordings().catch(() => {}), 4000);
   $('#pieceList').innerHTML = r.pieces.map((p) => fileRow(p.kind, p.file, `${p.kind === 'vertical' ? 'Vertical · ' : ''}started ${dateTime12(p.start)} · ${size(p.size)}`, dateTime12(p.start))).join('')
     || '<p class="muted small">None yet.</p>';
-  if (joining.length) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
+  if (joining.length) setTimeout(() => recVisible() && loadRecordings().catch(() => {}), 5000);
 }
 function fileRow(kind, file, sub, title) {
   const href = `/api/recordings/${kind}/${encodeURIComponent(file)}`;
@@ -285,7 +354,7 @@ function fileRow(kind, file, sub, title) {
     <a class="btn" href="${href}?download=1">Download</a>
     <button class="btn danger" data-del="${esc(href)}">Delete</button></div>`;
 }
-$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+$('main').addEventListener('click', tryDo(async (e) => {
   const href = e.target.dataset.del;
   if (!href) return;
   if (!confirm('Delete this recording from the server? This cannot be undone.')) return;
@@ -385,6 +454,7 @@ async function start() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   renderAll(); renderSetup(); refreshSlatePreview();
+  $$('.mon-slate').forEach((i) => { i.style.visibility = ''; i.src = i.dataset.src + '?' + Date.now(); });
   loadVideos().catch(() => {});
   loadRecentClips().catch(() => {});
   let tab = 'live';
@@ -613,7 +683,7 @@ function renderShorts(r) {
   $('#shortsList').innerHTML = html || '<p class="muted small">None yet. They appear here after an event ends.</p>';
   if (open) { const m = $$('#shortsList .moment').find((x) => x.dataset.key === open); if (m) openMoment(m); }
   const busy = working.length || (r.shorts || []).some((g) => g.shorts.some((x) => x.working));
-  if (busy) setTimeout(() => !$('#tab-rec').classList.contains('hidden') && loadRecordings().catch(() => {}), 5000);
+  if (busy) setTimeout(() => recVisible() && loadRecordings().catch(() => {}), 5000);
 }
 
 // Watch a moment: the finished short if it exists, otherwise that part of the recording, with trim buttons.
@@ -673,7 +743,7 @@ $('#shortsList').addEventListener('click', tryDo(async (e) => {
   }
 }));
 
-$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+$('main').addEventListener('click', tryDo(async (e) => {
   const f = e.target.dataset.hl;
   if (!f) return;
   await call('POST', '/api/ai/highlights', { file: f });
@@ -812,7 +882,7 @@ $('#fbPages').addEventListener('change', tryDo(async () => {
 }));
 
 // ---------- posting shorts ----------
-$('#tab-rec').addEventListener('click', tryDo(async (e) => {
+$('main').addEventListener('click', tryDo(async (e) => {
   const raw = e.target.dataset.post;
   if (!raw) return;
   const item = JSON.parse(raw);
@@ -839,6 +909,7 @@ async function startPreview() {
   const video = $('#dock video');
   const quality = $('#dock .pv-q').value;
   dockEl().classList.remove('hidden');
+  placeDock();
   document.body.classList.add('watching');
   $$('[data-watch]').forEach((b) => { b.textContent = 'Watching'; });
   dockMsg('Connecting…');
@@ -865,6 +936,19 @@ async function startPreview() {
   } else { dockMsg('This browser cannot play the preview.'); return; }
   video.play().catch(() => {});
 }
+function placeDock() {
+  const d = dockEl();
+  const sec = $$('main section').find((x) => !x.classList.contains('hidden'));
+  const slot = sec?.querySelector('.monitor-slot');
+  const target = slot || $('#pin');
+  if (d.parentElement !== target) {
+    const playing = dock.on;
+    target.appendChild(d);
+    if (playing) $('#dock video').play().catch(() => {});
+  }
+  $$('.monitor-slot').forEach((x) => x.classList.toggle('has-dock', dock.on && x.contains(d)));
+  d.classList.toggle('in-slot', !!slot);
+}
 function stopPreview(restarting) {
   dock.on = false; clearTimeout(dock.retry);
   if (dock.hls) { dock.hls.destroy(); dock.hls = null; }
@@ -872,6 +956,7 @@ function stopPreview(restarting) {
   v.pause(); v.src = ''; v.load();
   if (restarting) return;
   dockEl().classList.add('hidden');
+  $$('.monitor-slot').forEach((x) => x.classList.remove('has-dock'));
   document.body.classList.remove('watching');
   $$('[data-watch]').forEach((b) => { b.textContent = 'Watch'; });
 }

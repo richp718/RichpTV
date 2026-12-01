@@ -24,21 +24,22 @@
 </div>
 
 <div id="app" class="hidden">
-  <div class="topbar">
-  <header>
+  <header class="appbar">
     <div class="brand">AUX33 <span>Streamer</span></div>
     <div id="onAir" class="pill off">OFF AIR</div>
   </header>
-
-  <nav>
-    <button data-tab="live" class="on">Live</button>
-    <button data-tab="chat">Chat</button>
-    <button data-tab="plan">Plan</button>
-    <button data-tab="dest">Destinations</button>
-    <button data-tab="rec">Recordings</button>
-    <button data-tab="set">Settings</button>
+  <nav class="sidebar">
+    <div class="side-label">Workspace</div>
+    <button data-tab="live" class="on"><svg viewBox="0 0 24 24" class="ico"><path d="M3 5h18v12H3zM8 21h8M12 17v4"/></svg><span>Live Studio</span></button>
+    <button data-tab="chat"><svg viewBox="0 0 24 24" class="ico"><path d="M4 4h16v11H8l-4 4z"/></svg><span>Live Chat</span></button>
+    <button data-tab="plan"><svg viewBox="0 0 24 24" class="ico"><path d="M4 6h16v14H4zM4 10h16M9 3v5M15 3v5"/></svg><span>Events</span></button>
+    <button data-tab="dest"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg><span>Destinations</span></button>
+    <button data-tab="rec"><svg viewBox="0 0 24 24" class="ico"><path d="M4 5h16v14H4z"/><path d="M10 9l5 3-5 3z"/></svg><span>Recordings</span></button>
+    <button data-tab="ai"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span>AI Clips</span></button>
+    <button data-tab="set"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
+    <div class="side-foot"><div><span class="dot green" id="sideDot"></span> <span id="sideState">Server online</span></div><div class="muted small" id="sideCpu"></div></div>
   </nav>
-  <div id="dock" class="hidden">
+  <div id="dock" class="hidden" hidden-home>
     <video playsinline muted></video>
     <div class="dock-bar">
       <span class="pv-src small muted"></span>
@@ -49,29 +50,42 @@
     </div>
     <div class="pv-msg small muted"></div>
   </div>
-  </div>
 
   <main>
+    <div id="pin"></div>
     <!-- LIVE -->
     <section id="tab-live">
-      <div class="card" id="feedCard">
-        <div class="row between"><h2>Venue feed</h2><span id="feedDot" class="dot red"></span></div>
-        <div id="feedMain" class="bigtext">Not connected</div>
-        <div id="feedSub" class="muted">Start streaming on the YoloBox.</div>
-        <div class="meter"><div id="feedBar"></div></div>
+      <div class="page-head">
+        <div><h1>Live Studio</h1><div class="muted">Your broadcast. Your control.</div></div>
+        <div class="head-actions"><button id="headGo" class="btn live" type="button">● Go Live</button><button id="headEnd" class="btn danger hidden" type="button">End event</button></div>
       </div>
-
-      <div class="card" id="programCard">
-        <div class="row between"><h2>What viewers see</h2><span id="progTag" class="tag">—</span></div>
-        <div id="progText" class="muted">Press Go Live to start the broadcast.</div>
+      <div class="stats">
+        <div class="stat"><div class="k">Stream health</div><div class="v" id="stHealth">—</div><div class="s" id="stHealthSub"></div></div>
+        <div class="stat"><div class="k">Bitrate</div><div class="v" id="stBitrate">—</div><div class="s" id="stBitrateSub"></div></div>
+        <div class="stat"><div class="k">Dropped frames</div><div class="v" id="stDropped">—</div><div class="s" id="stDroppedSub"></div></div>
+        <div class="stat"><div class="k">Duration</div><div class="v" id="liveClock">00:00:00</div><div class="s" id="stDurSub"></div></div>
       </div>
-
-      <div class="card watch-card">
-        <div class="row between"><div><h2>Preview</h2><div class="muted small">What viewers see, a few seconds behind. Stays open while you switch tabs.</div></div>
-        <button class="btn primary" data-watch type="button">Watch</button></div>
+      <div class="studio">
+        <div class="col-main">
+      <div class="card monitor">
+        <div class="row between"><h2>Program monitor</h2><span class="row gap"><span class="tag q-tag" data-qtag></span><span class="tag prog-tag" data-progtag>OFF</span></span></div>
+        <div class="monitor-slot" data-slot="live">
+          <button class="monitor-idle" data-watch type="button">
+            <img alt="" class="mon-slate" data-src="/api/slate-image/main.png" onerror="this.style.visibility='hidden'">
+            <span class="play">▶ Watch the broadcast</span>
+          </button>
+        </div>
+        <div class="muted small prog-text" data-progtext></div>
+        <div class="vu"><span>L</span><div class="vu-bar"><div data-vu="l"></div></div><span class="vu-db" data-vudb="l">—</span></div>
+        <div class="vu"><span>R</span><div class="vu-bar"><div data-vu="r"></div></div><span class="vu-db" data-vudb="r">—</span></div>
+        <div class="row gap mon-ctl"><button class="btn" id="slateBtn" type="button">Backup slate</button><span class="muted small">Puts the “We’ll be right back” screen up by hand.</span></div>
       </div>
-
+      <div class="card hidden" id="liveCtl">
+        <div class="row between"><div><b id="liveName"></b><div class="muted" id="liveSince"></div></div></div>
+                <button id="endBtn" class="btn danger wide">End event</button>
+      </div>
       <div class="card" id="goCard">
+        <h2>Next event</h2>
         <label class="hidden" id="presetPickWrap">Client preset
           <select id="presetPick"><option value="">— none —</option></select>
         </label>
@@ -89,13 +103,6 @@
         <p class="muted small" id="nextSched"></p>
         <button id="goLive" class="btn live wide">Go Live</button>
       </div>
-
-      <div class="card hidden" id="liveCtl">
-        <div class="row between"><div><b id="liveName"></b><div class="muted" id="liveSince"></div></div><div id="liveClock" class="clock">0:00:00</div></div>
-        <button id="slateBtn" class="btn wide">Show "Be right back" slate now</button>
-        <button id="endBtn" class="btn danger wide">End event</button>
-      </div>
-
       <div class="card hidden clip-card" id="clipCard">
         <h2>Clip that</h2>
         <p class="muted small">Saves the last moments as a landscape clip and a vertical clip for Shorts / Reels / TikTok.</p>
@@ -106,29 +113,61 @@
         </div>
         <div class="recent-clips"></div>
       </div>
-
+        </div>
+        <div class="col-side">
+      <div class="card">
+        <div class="row between"><h2>Destinations</h2><span id="destCount" class="muted small"></span></div>
+        <div id="liveDests"></div>
+        <p class="muted small" id="noDests">No destinations yet. Add YouTube / Facebook on the Destinations tab.</p>
+        <button class="btn wide" data-goto="dest" type="button">+ Add destination</button>
+      </div>
+      <div class="card" id="feedCard">
+        <div class="row between"><h2>Input source</h2><span id="feedDot" class="dot red"></span></div>
+        <div id="feedMain" class="bigtext">Not connected</div>
+        <div id="feedSub" class="muted">Start streaming on the YoloBox.</div>
+        <div class="meter"><div id="feedBar"></div></div>
+      </div>
+      <div class="card" id="recCard">
+        <div class="row between"><h2>Recording</h2><span id="recDot" class="dot grey"></span></div>
+        <div id="recState" class="bigtext">—</div>
+        <div id="recSub" class="muted small"></div>
+      </div>
       <div class="card hidden" id="viewersCard">
         <h2>Viewers</h2>
         <div id="viewersLine" class="bigtext"></div>
       </div>
-
-      <div class="card">
-        <h2>Destinations</h2>
-        <div id="liveDests"></div>
-        <p class="muted small" id="noDests">No destinations yet. Add YouTube / Facebook on the Destinations tab.</p>
-      </div>
-
       <div class="card">
         <h2>Alerts</h2>
         <div id="alertList" class="muted small">No alerts.</div>
+      </div>
+        </div>
       </div>
     </section>
 
     <!-- CHAT -->
     <section id="tab-chat" class="hidden">
-      <div class="card watch-card">
-        <div class="row between"><div><h2>Preview</h2><div class="muted small">What viewers see, a few seconds behind. Stays open while you switch tabs.</div></div>
-        <button class="btn primary" data-watch type="button">Watch</button></div>
+      <div class="page-head">
+        <div><h1>Live Chat</h1><div class="muted">YouTube and Facebook comments in one place.</div></div>
+        
+      </div>
+      <div class="studio">
+        <div class="col-main">
+      <div class="card monitor">
+        <div class="row between"><h2>Program monitor</h2><span class="row gap"><span class="tag q-tag" data-qtag></span><span class="tag prog-tag" data-progtag>OFF</span></span></div>
+        <div class="monitor-slot" data-slot="chat">
+          <button class="monitor-idle" data-watch type="button">
+            <img alt="" class="mon-slate" data-src="/api/slate-image/main.png" onerror="this.style.visibility='hidden'">
+            <span class="play">▶ Watch the broadcast</span>
+          </button>
+        </div>
+        <div class="muted small prog-text" data-progtext></div>
+        <div class="vu"><span>L</span><div class="vu-bar"><div data-vu="l"></div></div><span class="vu-db" data-vudb="l">—</span></div>
+        <div class="vu"><span>R</span><div class="vu-bar"><div data-vu="r"></div></div><span class="vu-db" data-vudb="r">—</span></div>
+        
+      </div>
+      <div class="card hidden" id="featBar">
+        <div class="row between"><h2>On screen now</h2><button class="btn danger" id="featHide">Hide</button></div>
+        <div id="featText" class="small"></div>
       </div>
       <div class="card hidden clip-card">
         <h2>Clip that</h2>
@@ -139,13 +178,11 @@
         </div>
         <div class="recent-clips"></div>
       </div>
-      <div class="card hidden" id="featBar">
-        <div class="row between"><h2>On screen now</h2><button class="btn danger" id="featHide">Hide</button></div>
-        <div id="featText" class="small"></div>
-      </div>
+        </div>
+        <div class="col-side chat-col">
       <div class="card">
         <div class="row between"><h2>Live chat</h2><span class="muted small" id="chatState"></span></div>
-        <div id="chatFeed" class="chat-feed"><p class="muted small">Chat appears here while you're live (about a minute after Go Live). Connect YouTube / Facebook in Settings first.</p></div>
+        <div id="chatFeed" class="chat-feed tall"><p class="muted small">Chat appears here while you're live (about a minute after Go Live). Connect YouTube / Facebook in Settings first.</p></div>
         <form id="chatForm" class="chat-form">
           <select id="chatTarget"><option value="all">Both</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option></select>
           <input id="chatText" maxlength="200" placeholder="Reply to chat…" autocomplete="off">
@@ -162,10 +199,17 @@
         <label>Keep comments on screen for (seconds, 0 = until you tap Hide)<input type="number" id="featSecs" min="0" max="600"></label>
         <p class="muted">On-screen comments need Backup slate turned on (Settings). For OBS or other software, a browser-source link: <code id="ovUrl"></code></p>
       </details>
+        </div>
+      </div>
     </section>
 
     <!-- PLAN -->
     <section id="tab-plan" class="hidden">
+      <div class="page-head">
+        <div><h1>Events</h1><div class="muted">Client presets, scheduled streams and videos to play as live.</div></div>
+        
+      </div>
+      <div class="cols">
       <div class="card">
         <h2>Client presets</h2>
         <p class="muted small">Save which destinations each client uses, plus the title and description to paste into YouTube/Facebook.</p>
@@ -211,10 +255,16 @@
         <div class="meter hidden" id="upMeter"><div id="upBar"></div></div>
         <p class="muted small" id="upText"></p>
       </div>
+      </div>
     </section>
 
     <!-- DESTINATIONS -->
     <section id="tab-dest" class="hidden">
+      <div class="page-head">
+        <div><h1>Destinations</h1><div class="muted">Where your broadcast goes.</div></div>
+        
+      </div>
+      <div class="cols">
       <div id="destList"></div>
       <button id="addDest" class="btn primary wide">+ Add destination</button>
       <form id="destForm" class="card hidden">
@@ -243,19 +293,16 @@
           <button class="btn danger right hidden" type="button" id="destDelete">Delete</button>
         </div>
       </form>
+      </div>
     </section>
 
     <!-- RECORDINGS -->
     <section id="tab-rec" class="hidden">
-      <div class="card">
-        <h2>Best moments (AI shorts)</h2>
-        <p class="muted small">After each event AUX33 listens to the recording and makes captioned vertical shorts of the best moments. You can also tap "Best moments" on any finished recording below.</p>
-        <div id="shortsList"></div>
+      <div class="page-head">
+        <div><h1>Recordings</h1><div class="muted">Every event, saved automatically.</div></div>
+        
       </div>
-      <div class="card">
-        <h2>Clips</h2>
-        <div id="clipList"></div>
-      </div>
+      <div class="cols">
       <div class="card">
         <div class="row between"><h2>Finished recordings</h2><span class="muted small" id="diskFree"></span></div>
         <p class="muted small">Each event is saved as one MP4 when you press End event.</p>
@@ -266,10 +313,35 @@
         <p class="muted small">Everything the YoloBox sends is recorded automatically, even if you never press Go Live. A new piece starts every hour and every time the feed reconnects.</p>
         <div id="pieceList"></div>
       </div>
+      </div>
+    </section>
+
+    <!-- AI CLIPS -->
+    <section id="tab-ai" class="hidden">
+      <div class="page-head">
+        <div><h1>AI Clips</h1><div class="muted">Best moments, captioned shorts and your Clip-that clips.</div></div>
+        
+      </div>
+      <div class="cols">
+      <div class="card">
+        <h2>Best moments (AI shorts)</h2>
+        <p class="muted small">After each event AUX33 listens to the recording and makes captioned vertical shorts of the best moments. You can also tap "Best moments" on any finished recording below.</p>
+        <div id="shortsList"></div>
+      </div>
+      <div class="card">
+        <h2>Clips</h2>
+        <div id="clipList"></div>
+      </div>
+      </div>
     </section>
 
     <!-- SETTINGS -->
     <section id="tab-set" class="hidden">
+      <div class="page-head">
+        <div><h1>Settings</h1><div class="muted">Set up once, then forget about it.</div></div>
+        
+      </div>
+      <div class="cols">
       <div class="card">
         <h2>YoloBox setup</h2>
         <p class="muted small">On the YoloBox: Live → Custom RTMP / SRT. Use <b>SRT</b> when you're on a hotspot — it copes much better with a weak connection.</p>
@@ -408,6 +480,7 @@
       </div>
 
       <button id="logout" class="btn wide">Log out</button>
+      </div>
     </section>
   </main>
   <div id="toast" class="toast hidden"></div>

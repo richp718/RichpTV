@@ -1,6 +1,7 @@
 // The engine: starts/stops everything when you press Go Live / End, watches health,
 // and sends phone alerts.
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { config, paths, streams, rtspUrl, rtmpPublishUrl } from './config.js';
 import * as store from './store.js';
@@ -393,12 +394,18 @@ async function monitor() {
 
   if (!monitor.n || monitor.n % 30 === 0) {
     health.disk = await rec.diskFree();
+    health.recording = info.ready;
     if (health.disk && health.disk.freeGB < 5) {
       alerts.send('Server disk almost full', `Only ${health.disk.freeGB} GB left. Delete old recordings on the control page.`, { key: 'disk', cooldownMs: 3600_000 });
     }
   }
   monitor.n = (monitor.n || 0) + 1;
+  // server processor load (all cores together)
+  const t = os.cpus().reduce((a, c) => { const tot = Object.values(c.times).reduce((x, y) => x + y, 0); a.total += tot; a.idle += c.times.idle; return a; }, { total: 0, idle: 0 });
+  if (cpuPrev) health.cpu = Math.round(100 * (1 - (t.idle - cpuPrev.idle) / Math.max(1, t.total - cpuPrev.total)));
+  cpuPrev = t;
 }
+let cpuPrev = null;
 function wasEverUpSinceLive() { return !!watch.everUp; }
 
 export function startMonitor() {
@@ -443,6 +450,8 @@ export function status() {
       ...(pushers.get(d.id)?.status() || { state: s.live && d.enabled ? 'starting' : 'idle' }),
     })),
     disk: health.disk,
+    cpu: health.cpu ?? null,
+    quality: s.quality,
     alerts: alerts.history.slice(0, 10),
     joining: rec.jobStatus(),
     now: Date.now(),
