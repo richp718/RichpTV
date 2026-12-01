@@ -197,9 +197,9 @@ async function api(req, res, url, p, m) {
   if (p === '/api/update' && m === 'POST') {
     if (store.get().live) return send(res, 409, { error: 'Update after the event — you are live right now.' });
     try {
-      const r = await updater.apply();
+      const r = await updater.update();
       send(res, 200, r);
-      setTimeout(() => process.exit(0), 800); // the NAS/server starts it again with the new code
+      if (r.mode === 'quick') setTimeout(() => process.exit(0), 800); // the NAS/server starts it again with the new code
       return;
     } catch (e) { return send(res, 500, { error: e.message }); }
   }

@@ -38,9 +38,12 @@ services:
       MEDIAMTX_HOST: mediamtx
       MEDIAMTX_API: http://mediamtx:9997
       AI_URL: http://ai:8765
+      HOST_PROJECT_DIR: /volume1/docker/aux33-streamer
     volumes:
       - ./data:/data
       - ./recordings:/recordings
+      # lets the Update button install bigger updates by itself
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - mediamtx
 

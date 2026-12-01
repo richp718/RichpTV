@@ -538,25 +538,36 @@ async function checkUpdate() {
     const u = await call('GET', '/api/update');
     if (!u.latest) { $('#updText').textContent = 'Could not check for updates (no internet?).'; return; }
     const when = dateTime12(new Date(u.latest.date).getTime());
-    $('#updText').textContent = u.available
-      ? `Update available: "${u.latest.message}" (${when}).`
-      : `You're up to date (${when}).`;
-    $('#updBtn').classList.toggle('hidden', !u.available);
+    let t = u.available ? `Update available: "${u.latest.message}" (${when}).` : `You're up to date (${when}).`;
+    if (u.available && u.full) t += u.canFull ? ' This is a bigger update: about 5–15 minutes.' : ' This one needs the "AUX33 update" task in Synology Task Scheduler (see the guide).';
+    $('#updText').textContent = t;
+    $('#updBtn').classList.toggle('hidden', !u.available || (u.full && !u.canFull));
   } catch { $('#updText').textContent = 'Could not check for updates.'; }
 }
+function waitForRestart(minMs) {
+  const t0 = Date.now(); let wentDown = false;
+  const tick = async () => {
+    try {
+      const x = await fetch('/api/status', { cache: 'no-store' });
+      if ((x.status === 200 || x.status === 401) && (wentDown || Date.now() - t0 > minMs)) return location.reload();
+    } catch { wentDown = true; }
+    setTimeout(tick, 3000);
+  };
+  setTimeout(tick, 3000);
+}
 $('#updBtn').addEventListener('click', tryDo(async () => {
-  if (!confirm('Update AUX33 now? It restarts for about 30 seconds.')) return;
+  if (!confirm('Update AUX33 now? It restarts when it is done.')) return;
   $('#updBtn').disabled = true;
-  $('#updText').textContent = 'Downloading the update…';
+  $('#updText').textContent = 'Starting the update…';
   try {
     const r = await call('POST', '/api/update');
-    $('#updText').textContent = 'Restarting… this page reloads by itself.' + (r.needsRebuild ? ' Note: this update also needs the full update — on a Synology run "AUX33 update" in Task Scheduler.' : '');
-    const t0 = Date.now();
-    const wait = async () => {
-      try { const x = await fetch('/api/status'); if (x.status === 200 || x.status === 401) { if (Date.now() - t0 > 4000) return location.reload(); } } catch { /* still restarting */ }
-      setTimeout(wait, 2000);
-    };
-    setTimeout(wait, 3000);
+    if (r.mode === 'full') {
+      $('#updText').textContent = 'Bigger update running — about 5–15 minutes. You can close this page; it reloads by itself if left open.';
+      waitForRestart(20 * 60_000);
+    } else if (r.mode === 'quick') {
+      $('#updText').textContent = 'Restarting… this page reloads by itself.';
+      waitForRestart(4000);
+    } else { $('#updText').textContent = "You're up to date."; }
   } finally { $('#updBtn').disabled = false; }
 }));
 

@@ -88,12 +88,13 @@ Follow **[VENUE.md](VENUE.md)** — about 20 minutes, all clicks.
 
 ## Updating to a new version
 
-**Most updates: Control page → Settings → Software update → Update now.** About 30 seconds;
-settings, keys and recordings are kept. (Not possible while live.)
+**Control page → Settings → Software update → Update now.** That's all.
+- Small updates take about 30 seconds.
+- Bigger updates (new parts, like the AI helper) take 5–15 minutes; the page says which.
+- Settings, keys and recordings are always kept. Not possible while live.
 
-**Bigger updates** (when I tell you, or the page says "needs the full update"):
-**Control Panel → Task Scheduler → AUX33 update → Run**, wait 5–15 minutes, then check
-`docker/aux33-streamer/update-log.txt` ends with **DONE**. (Set-up of that task: see below.)
+The **AUX33 update** task in Task Scheduler (below) is only a backup, e.g. if the control
+page won't open.
 
 ### Setting up the "AUX33 update" task (one time)
 Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script.

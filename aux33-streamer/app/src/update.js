@@ -1,6 +1,7 @@
 // The "Update" button: downloads the newest AUX33 code from GitHub into /data/app-code and restarts.
 // Settings, stream keys and recordings are not touched.
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -19,9 +20,61 @@ const gh = (p) => fetch('https://api.github.com' + p, { headers: { 'User-Agent':
 let cache = null; // { at, latest }
 
 export function installed() {
-  // only meaningful when we are running the downloaded code
-  if (!here.startsWith(codeDir)) return null;
-  try { return JSON.parse(fs.readFileSync(versionFile, 'utf8')); } catch { return null; }
+  // downloaded code (quick update) keeps VERSION.json next to it; a full update writes it into src/
+  const file = here.startsWith(codeDir) ? versionFile : path.join(here, 'VERSION.json');
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+// ---------- full updates (new parts, not just the control page) ----------
+// Needs the NAS/server's Docker shared with the app (docker.sock) and the project folder's real path.
+const SOCK = '/var/run/docker.sock';
+const hostDir = process.env.HOST_PROJECT_DIR || '';
+export const canFullUpdate = () => !!hostDir && fs.existsSync(SOCK);
+const fullLog = path.join(config.dataDir, 'update-log.txt');
+
+function docker(method, p, body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: SOCK, path: p, method, headers: { 'Content-Type': 'application/json' } }, (res) => {
+      let d = ''; res.on('data', (c) => { d += c; });
+      res.on('end', () => (res.statusCode < 300 ? resolve(d ? (() => { try { return JSON.parse(d); } catch { return d; } })() : null) : reject(new Error(`Docker ${res.statusCode}: ${d.slice(0, 200)}`))));
+    });
+    req.on('error', reject);
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+// Does going from the installed version to the newest one change more than the control page code?
+async function needsFull(cur, lat) {
+  if (!cur) return true;
+  try {
+    const r = await gh(`/repos/${REPO}/compare/${cur.sha}...${lat.sha}`);
+    if (!r.ok) return true;
+    const j = await r.json();
+    return (j.files || []).some((f) => f.filename.startsWith('aux33-streamer/')
+      && !/^aux33-streamer\/app\/(src|public)\//.test(f.filename) && !f.filename.endsWith('.md'));
+  } catch { return true; }
+}
+
+// Start a small helper container that runs the full updater (it rebuilds and restarts AUX33, us included).
+export async function startFull() {
+  const image = 'docker:27-cli';
+  await docker('POST', `/images/create?fromImage=docker&tag=27-cli`);
+  try { await docker('DELETE', '/containers/aux33-updater?force=true'); } catch { /* none */ }
+  const c = await docker('POST', '/containers/create?name=aux33-updater', {
+    Image: image,
+    Entrypoint: ['sh', '-c'],
+    Cmd: [`AUX33_DIR="${hostDir}" DRI_CHECK=/host-dev/dri sh "${hostDir}/synology/update-nas.sh"`],
+    HostConfig: {
+      AutoRemove: true,
+      Binds: [`${hostDir}:${hostDir}`, `${SOCK}:${SOCK}`, '/dev:/host-dev:ro'],
+    },
+  });
+  await docker('POST', `/containers/${c.Id}/start`);
+}
+
+export function fullLogTail() {
+  try { return fs.readFileSync(fullLog, 'utf8').trim().split('\n').slice(-6).join('\n'); } catch { return ''; }
 }
 
 // Newest change to the AUX33 app on GitHub (main once it is merged, otherwise the work branch).
@@ -45,7 +98,18 @@ export async function latest(force = false) {
 export async function check() {
   const cur = installed();
   const lat = await latest();
-  return { current: cur, latest: lat, available: !!lat && (!cur || cur.sha !== lat.sha) };
+  const available = !!lat && (!cur || cur.sha !== lat.sha);
+  const full = available ? await needsFull(cur, lat) : false;
+  return { current: cur, latest: lat, available, full, canFull: canFullUpdate(), lastLog: fullLogTail() };
+}
+
+// The Update button: quick update when only the control page changed, otherwise the full one.
+export async function update() {
+  const c = await check();
+  if (!c.available) return { mode: 'none' };
+  if (c.full && canFullUpdate()) { await startFull(); return { mode: 'full', ...c.latest }; }
+  const r = await apply();
+  return { mode: 'quick', ...r, needsFull: c.full };
 }
 
 export async function apply() {
