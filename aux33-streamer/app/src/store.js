@@ -30,6 +30,11 @@ const defaults = () => ({
     useLogo: false,
   },
   marks: [],
+  graphics: {
+    logoOn: false, logoCorner: 'top-right', logoSize: 12, logoOpacity: 85,
+    lowerSeconds: 10,              // how long a lower third stays up (0 = until hidden)
+    saved: [],                     // recent lower thirds for one-tap reuse
+  },
   presetId: null,                // preset applied for the current / next event
   featureSeconds: 20,            // how long a featured comment stays on screen (0 = until hidden)                     // times you tapped "Clip that" during the current event
   presets: [],                   // saved setups per client
@@ -52,7 +57,7 @@ export function load() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(paths.settings, 'utf8')); } catch { /* first run */ }
   const d = defaults();
-  state = { ...d, ...saved, alerts: { ...d.alerts, ...(saved.alerts || {}) }, ai: { ...d.ai, ...(saved.ai || {}) } };
+  state = { ...d, ...saved, alerts: { ...d.alerts, ...(saved.alerts || {}) }, ai: { ...d.ai, ...(saved.ai || {}) }, graphics: { ...d.graphics, ...(saved.graphics || {}) } };
   save();
   return state;
 }

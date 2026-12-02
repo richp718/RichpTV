@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config, streams } from './config.js';
@@ -107,6 +108,7 @@ function publicSettings() {
     slateAfterSeconds: s.slateAfterSeconds,
     verticalSource: s.verticalSource,
     featureSeconds: s.featureSeconds,
+    graphics: { ...s.graphics, hasLogo: fs.existsSync(engine.logoBugFile()) },
     publicAddress: s.publicAddress,
     presets: s.presets,
     schedule: [...s.schedule].sort((a, b) => a.at - b.at),
@@ -131,6 +133,48 @@ function setupInfo(req) {
     nasUser: config.nasUser,
     nasPassword: config.nasPassword,
   };
+}
+
+// ---------- client delivery pages ----------
+// Each event gets a private link (no login) where the client can download their recording, shorts and clips.
+const deliverKey = (id) => crypto.createHmac('sha256', config.internalSecret).update('deliver:' + id).digest('hex').slice(0, 24);
+const safeEv = (s) => (s || 'Event').replace(/[^\w\- ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Event';
+function deliveryFiles(ev) {
+  const out = [];
+  for (const f of ev.files || []) {
+    const full = rec.resolve('finished', f);
+    if (full) out.push({ kind: 'finished', name: f, label: f.includes('(vertical)') ? 'Full recording (vertical)' : 'Full recording', size: fs.statSync(full).size, full });
+  }
+  for (const g of highlights.list()) {
+    if (!(ev.files || []).includes(g.recording)) continue;
+    for (const x of g.shorts.filter((y) => y.file)) {
+      const full = highlights.resolveFile(g.folder, x.file);
+      if (full) out.push({ kind: 'short', name: `${g.folder}/${x.file}`, label: `Short #${x.rank}: “${x.text.split(/[.?!]/)[0].slice(0, 70)}”`, size: fs.statSync(full).size, full });
+    }
+  }
+  const tag = safeEv(ev.name);
+  for (const c of rec.clips()) {
+    if (!c.file.includes(tag) || c.modified < ev.start - 60_000 || c.modified > (ev.end || Date.now()) + 3 * 3600_000) continue;
+    if (!/ vertical captions\.mp4$/.test(c.file) && /vertical\.mp4$/.test(c.file)) continue; // offer the captioned vertical + landscape
+    out.push({ kind: 'clip', name: c.file, label: /captions/.test(c.file) ? 'Clip (vertical, captions)' : 'Clip (landscape)', size: c.size, full: rec.resolve('clips', c.file) });
+  }
+  return out.filter((x) => x.full);
+}
+async function deliver(req, res, url) {
+  const m = /^\/deliver\/([\w-]+)\/([0-9a-f]{24})(\/data|\/file)?$/.exec(url.pathname);
+  if (!m) return send(res, 404, 'not found');
+  const ev = engine.events().find((e) => e.id === m[1]);
+  const good = Buffer.from(deliverKey(m[1]));
+  if (!ev || !crypto.timingSafeEqual(Buffer.from(m[2]), good)) return send(res, 404, 'This link is not valid any more.');
+  if (!m[3]) return serveStatic(req, res, '/deliver.html') || send(res, 404, 'not found');
+  const files = deliveryFiles(ev);
+  if (m[3] === '/data') {
+    return send(res, 200, { name: ev.name, start: ev.start, end: ev.end,
+      files: files.map((f, i) => ({ i, kind: f.kind, label: f.label, size: f.size, url: `${url.pathname.replace(/\/data$/, '/file')}?i=${i}` })) });
+  }
+  const f = files[Number(url.searchParams.get('i'))];
+  if (!f) return send(res, 404, 'not found');
+  return sendFile(req, res, f.full, { download: url.searchParams.has('download') });
 }
 
 const overlayKey = crypto.createHmac('sha256', config.internalSecret).update('overlay').digest('hex').slice(0, 20);
@@ -194,6 +238,8 @@ async function handle(req, res) {
     return serveStatic(req, res, '/overlay.html') || send(res, 404, 'not found');
   }
 
+  if (p.startsWith('/deliver/') && m === 'GET') return deliver(req, res, url);
+
   if (p.startsWith('/api/')) {
     if (!loggedIn(req)) return send(res, 401, { error: 'Please log in.' });
     return api(req, res, url, p, m);
@@ -231,6 +277,14 @@ async function api(req, res, url, p, m) {
       if (typeof b.backupSlate === 'boolean') st.backupSlate = b.backupSlate;
       if (b.slateAfterSeconds) st.slateAfterSeconds = Math.min(30, Math.max(1, Number(b.slateAfterSeconds) || 2));
       if (['crop', 'separate'].includes(b.verticalSource)) st.verticalSource = b.verticalSource;
+      if (b.graphics) {
+        const g = b.graphics;
+        if (typeof g.logoOn === 'boolean') st.graphics.logoOn = g.logoOn;
+        if (['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(g.logoCorner)) st.graphics.logoCorner = g.logoCorner;
+        if (g.logoSize) st.graphics.logoSize = Math.min(30, Math.max(4, Number(g.logoSize) || 12));
+        if (g.logoOpacity) st.graphics.logoOpacity = Math.min(100, Math.max(20, Number(g.logoOpacity) || 85));
+        if (g.lowerSeconds !== undefined) st.graphics.lowerSeconds = Math.min(600, Math.max(0, Number(g.lowerSeconds) || 0));
+      }
       if (b.featureSeconds !== undefined) st.featureSeconds = Math.min(600, Math.max(0, Number(b.featureSeconds) || 0));
       if (typeof b.publicAddress === 'string') st.publicAddress = b.publicAddress.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '');
       if (b.ai) {
@@ -249,6 +303,7 @@ async function api(req, res, url, p, m) {
         for (const k of ['onInputDrop', 'onLowBitrate', 'onDestinationFail']) if (typeof a[k] === 'boolean') st.alerts[k] = a[k];
       }
     });
+    if (b.graphics || b.quality) await engine.refreshLogoBug().catch(() => {});
     return send(res, 200, publicSettings());
   }
 
@@ -316,6 +371,42 @@ async function api(req, res, url, p, m) {
       const name = await rec.saveUpload(req, url.searchParams.get('name'));
       return send(res, 200, { ok: true, file: name });
     } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+
+  // ----- graphics: lower thirds, countdown, logo bug -----
+  if (p === '/api/graphics/lower' && m === 'POST') {
+    const b = await json(req);
+    if (!String(b.name || '').trim()) return send(res, 400, { error: 'Type a name first.' });
+    return send(res, 200, { lower: await engine.showLower({ name: String(b.name).trim(), title: String(b.title || '').trim() }) });
+  }
+  if (p === '/api/graphics/lower/hide' && m === 'POST') { engine.hideLower(); return send(res, 200, { ok: true }); }
+  if (p === '/api/graphics/saved' && m === 'DELETE') {
+    const b = await json(req);
+    store.update((st) => { st.graphics.saved = st.graphics.saved.filter((x) => x.name !== b.name || x.title !== b.title); });
+    return send(res, 200, publicSettings());
+  }
+  if (p === '/api/graphics/countdown' && m === 'POST') {
+    const b = await json(req);
+    try { return send(res, 200, { countdown: await engine.startCountdown({ minutes: b.minutes, title: b.title, autoSwitch: b.autoSwitch !== false }) }); }
+    catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/graphics/countdown/stop' && m === 'POST') { engine.stopCountdown(); return send(res, 200, { ok: true }); }
+  if (p === '/api/graphics/logo' && m === 'POST') {
+    const buf = await readBody(req, 20_000_000);
+    const tmp = engine.logoBugFile() + '.upload';
+    fs.mkdirSync(path.dirname(tmp), { recursive: true });
+    fs.writeFileSync(tmp, buf);
+    try {
+      await new Promise((resolve, reject) => execFile(config.ffmpeg, ['-y', '-loglevel', 'error', '-i', tmp, '-vf', "scale='min(800,iw)':-2,format=rgba", '-frames:v', '1', engine.logoBugFile()], (e) => (e ? reject(e) : resolve())));
+    } catch { return send(res, 400, { error: 'That picture could not be read. Use a PNG (see-through background works best).' }); }
+    finally { try { fs.unlinkSync(tmp); } catch { /* gone */ } }
+    store.update((st) => { st.graphics.logoOn = true; });
+    await engine.refreshLogoBug().catch(() => {});
+    return send(res, 200, publicSettings());
+  }
+  if (p === '/api/graphics/logo.png' && m === 'GET') {
+    if (!fs.existsSync(engine.logoBugFile())) return send(res, 404, { error: 'none' });
+    return sendFile(req, res, engine.logoBugFile(), { type: 'image/png' });
   }
 
   // ----- live preview -----
@@ -410,7 +501,10 @@ async function api(req, res, url, p, m) {
 
   if (p === '/api/live' && m === 'POST') {
     const b = await json(req);
-    try { await engine.goLive(b.eventName, { source: b.source, videoFile: b.videoFile, endWhenVideoEnds: b.endWhenVideoEnds }); } catch (e) { return send(res, 400, { error: e.message }); }
+    try {
+      await engine.goLive(b.eventName, { source: b.source, videoFile: b.videoFile, endWhenVideoEnds: b.endWhenVideoEnds });
+      if (Number(b.countdownMinutes) > 0) await engine.startCountdown({ minutes: b.countdownMinutes, title: b.eventName });
+    } catch (e) { return send(res, 400, { error: e.message }); }
     return send(res, 200, engine.status());
   }
   if (p === '/api/end' && m === 'POST') { await engine.end(); return send(res, 200, engine.status()); }
@@ -442,7 +536,10 @@ async function api(req, res, url, p, m) {
       shortsJobs: highlights.jobStatus(),
       videos: rec.videos(),
       pieces: [...rec.pieces('live').map(strip).map((x) => ({ ...x, kind: 'live' })), ...rec.pieces('vertical').map(strip).map((x) => ({ ...x, kind: 'vertical' }))].sort((a, b) => b.start - a.start),
-      events: engine.events().slice(0, 50),
+      events: engine.events().slice(0, 50).map((e) => {
+        const files = deliveryFiles(e);
+        return { ...e, deliverUrl: `/deliver/${e.id}/${deliverKey(e.id)}`, counts: { shorts: files.filter((f) => f.kind === 'short').length, clips: files.filter((f) => f.kind === 'clip').length } };
+      }),
       joining: rec.jobStatus(),
       disk: await rec.diskFree(),
     });

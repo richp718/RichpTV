@@ -114,3 +114,106 @@ export function blend(frame, ov, H) {
   }
   return out;
 }
+
+// ---------- shared: draw text-and-box graphics into a see-through band ----------
+// `draw` builds the ffmpeg filter for the colour picture [c] and the see-through mask [m].
+async function renderBand(W, bandH, bandY, draw, texts = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aux33-gfx-'));
+  const files = {};
+  for (const [k, v] of Object.entries(texts)) { files[k] = path.join(tmp, k + '.txt'); fs.writeFileSync(files[k], v); }
+  try {
+    const { stdout } = await run(config.ffmpeg, ['-loglevel', 'error',
+      '-f', 'lavfi', '-i', `color=c=0x0E1117:s=${W}x${bandH}`, '-f', 'lavfi', '-i', `color=c=black:s=${W}x${bandH}`,
+      '-filter_complex', draw(files) + ';[c][m]alphamerge,format=yuva420p', '-frames:v', '1', '-f', 'rawvideo', 'pipe:1'],
+    { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+    return prepare(stdout, W, bandH, bandY);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// Lower third: name on a dark bar with a gold edge, title in gold underneath. Clean, no animation.
+export async function lowerThird({ name, title }, W, H) {
+  const vertical = H > W;
+  const unit = vertical ? W / 720 : H / 1080;
+  const n = clean(name).slice(0, 48) || ' ';
+  const t = clean(title).slice(0, 70);
+  const fsName = Math.round((vertical ? 40 : 52) * unit); const fsTitle = Math.round((vertical ? 26 : 32) * unit);
+  const pad = Math.round(26 * unit); const bar = Math.max(6, Math.round(10 * unit));
+  const x = even(vertical ? W * 0.05 : W * 0.05);
+  const maxW = even(vertical ? W * 0.9 : W * 0.6);
+  // rough width of the longer line (bold sans is about 0.6 x font size per character)
+  const textW = Math.max(n.length * fsName * 0.6, t.length * fsTitle * 0.58);
+  const boxW = even(Math.min(maxW, textW + pad * 2 + bar + 8));
+  const boxH = even(pad + fsName + (t ? Math.round(10 * unit) + fsTitle : 0) + pad);
+  const bandH = even(boxH + 4);
+  const bandY = even(vertical ? H * 0.6 : H - boxH - H * 0.09);
+  const font = config.fontFile;
+  return renderBand(W, bandH, bandY, (f) =>
+    `[0:v]drawbox=x=${x}:y=0:w=${bar}:h=${boxH}:color=0xE0B84A:t=fill,`
+    + `drawtext=fontfile=${font}:textfile=${f.n}:expansion=none:fontcolor=white:fontsize=${fsName}:x=${x + bar + pad}:y=${pad}`
+    + (t ? `,drawtext=fontfile=${font}:textfile=${f.t}:expansion=none:fontcolor=0xE0B84A:fontsize=${fsTitle}:x=${x + bar + pad}:y=${pad + fsName + Math.round(10 * unit)}` : '')
+    + ',format=rgb24[c];'
+    + `[1:v]drawbox=x=${x}:y=0:w=${boxW}:h=${boxH}:color=0xEBEBEB:t=fill,format=gray[m]`,
+  t ? { n, t } : { n });
+}
+
+// Logo bug: your logo in a corner of the picture, slightly see-through.
+export async function logoBug(file, W, H, { corner = 'top-right', sizePct = 12, opacity = 85 } = {}) {
+  const vertical = H > W;
+  const logoW = even(W * (vertical ? Math.min(30, sizePct * 2) : sizePct) / 100);
+  const margin = even((vertical ? W : H) * 0.045);
+  // how tall will it be?
+  const { stdout } = await run(config.ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]);
+  const [iw, ih] = stdout.trim().split(',').map(Number);
+  const logoH = even((logoW * ih) / iw);
+  const bandH = even(logoH + 4);
+  const top = corner.startsWith('top');
+  const bandY = even(top ? margin : H - logoH - margin - 2);
+  const x = even(corner.endsWith('right') ? W - logoW - margin : margin);
+  const r = await run(config.ffmpeg, ['-loglevel', 'error', '-i', file,
+    '-vf', `scale=${logoW}:${logoH},format=rgba,colorchannelmixer=aa=${(opacity / 100).toFixed(2)},pad=${W}:${bandH}:${x}:2:color=black@0,format=yuva420p`,
+    '-frames:v', '1', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+  return prepare(r.stdout, W, bandH, bandY);
+}
+
+// "Starting soon" screen (a whole picture, used as the slate while counting down).
+export async function startingSoonFrame({ title, startsAt }, W, H, logoFile) {
+  const vertical = H > W;
+  const unit = vertical ? W / 720 : H / 1080;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aux33-soon-'));
+  const tf = path.join(tmp, 't.txt'); const sf = path.join(tmp, 's.txt');
+  fs.writeFileSync(tf, clean(title).slice(0, 60) || ' ');
+  fs.writeFileSync(sf, startsAt || ' ');
+  const font = config.fontFile;
+  const fsBig = Math.round((vertical ? 54 : 84) * unit);
+  const titleY = Math.round(H * (vertical ? 0.42 : 0.40));
+  let filter = `[0:v]drawtext=fontfile=${font}:text='S T A R T I N G    S O O N':fontcolor=0xE0B84A:fontsize=${Math.round(30 * unit)}:x=(w-tw)/2:y=${titleY - Math.round(70 * unit)},`
+    + `drawtext=fontfile=${font}:textfile=${tf}:expansion=none:fontcolor=white:fontsize=${fsBig}:x=(w-tw)/2:y=${titleY}`
+    + `,drawbox=x=(iw-${Math.round(W * 0.16)})/2:y=${titleY + fsBig + Math.round(34 * unit)}:w=${Math.round(W * 0.16)}:h=${Math.max(4, Math.round(5 * unit))}:color=0xE0B84A:t=fill`
+    + `,drawtext=fontfile=${font}:textfile=${sf}:expansion=none:fontcolor=0x8A93A3:fontsize=${Math.round(30 * unit)}:x=(w-tw)/2:y=${titleY + fsBig + Math.round(70 * unit)}`;
+  const inputs = ['-f', 'lavfi', '-i', `color=c=0x0E1117:s=${W}x${H}`];
+  if (logoFile && fs.existsSync(logoFile)) {
+    inputs.push('-i', logoFile);
+    const lw = Math.round(W * (vertical ? 0.4 : 0.16));
+    filter += `[bg];[1:v]scale=${lw}:-1[lg];[bg][lg]overlay=(W-w)/2:${Math.round(H * (vertical ? 0.14 : 0.1))}`;
+  }
+  filter += ',format=yuv420p';
+  try {
+    const { stdout } = await run(config.ffmpeg, ['-loglevel', 'error', ...inputs, '-filter_complex', filter, '-frames:v', '1', '-f', 'rawvideo', 'pipe:1'],
+      { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+    return stdout;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// The big countdown numbers, drawn over the "Starting soon" screen every second.
+export async function countdownBand(text, W, H) {
+  const vertical = H > W;
+  const unit = vertical ? W / 720 : H / 1080;
+  const fsz = Math.round((vertical ? 120 : 170) * unit);
+  const bandH = even(fsz * 1.3);
+  const bandY = even(H * (vertical ? 0.62 : 0.66));
+  const font = config.fontFile;
+  return renderBand(W, bandH, bandY, (f) =>
+    `[0:v]drawtext=fontfile=${font}:textfile=${f.d}:expansion=none:fontcolor=white:fontsize=${fsz}:x=(w-tw)/2:y=(h-th)/2,format=rgb24[c];`
+    + `[1:v]drawtext=fontfile=${font}:textfile=${f.d}:expansion=none:fontcolor=white:fontsize=${fsz}:x=(w-tw)/2:y=(h-th)/2,format=gray[m]`,
+  { d: text });
+}

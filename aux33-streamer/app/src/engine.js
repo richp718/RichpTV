@@ -16,7 +16,8 @@ import * as rec from './recordings.js';
 import * as ai from './ai.js';
 import * as highlights from './highlights.js';
 import * as chat from './chat.js';
-import { commentCard } from './overlay.js';
+import { commentCard, lowerThird, logoBug, startingSoonFrame, countdownBand } from './overlay.js';
+import { slateFile } from './slate.js';
 import { log } from './log.js';
 
 const VERTICAL = { w: 720, h: 1280, kbps: 3500 };
@@ -84,7 +85,7 @@ async function startMain() {
     slateAfterMs: (s.slateAfterSeconds || 2) * 1000,
   });
   mainSwitcher.forceSlate = forceSlate;
-  mainSwitcher.overlay = featured.main;
+  applyLayers();
   mainSwitcher.on('hwfail', () => alerts.send('Hardware encoder not working', 'Switched to software encoding. If the picture stutters, choose 720p in Settings.', { key: 'hwfail', cooldownMs: 3600_000 }));
   mainSwitcher.on('finished', () => {
     if (!usesVideo()) return;
@@ -112,7 +113,7 @@ async function startVertical() {
     slateAfterMs: (s.slateAfterSeconds || 2) * 1000,
   });
   vertSwitcher.forceSlate = forceSlate;
-  vertSwitcher.overlay = featured.vertical;
+  applyLayers();
   vertSwitcher.start();
 }
 
@@ -172,6 +173,8 @@ export async function end() {
   if (!s.live) return;
   for (const id of [...pushers.keys()]) stopPusher(id);
   hideFeatured();
+  hideLower();
+  stopCountdown(true);
   const stats = chat.viewerStats();
   chat.stop();
   if (mainSwitcher) { mainSwitcher.stop(); mainSwitcher = null; }
@@ -237,21 +240,116 @@ const featured = { main: null, vertical: null, msg: null, timer: null };
 export async function feature(msg) {
   const s = store.get();
   const q = QUALITY[s.quality] || QUALITY['1080p30'];
-  featured.main = await commentCard(msg, q.w, q.h);
-  featured.vertical = await commentCard(msg, VERTICAL.w, VERTICAL.h);
+  const main = await commentCard(msg, q.w, q.h);
+  const vertical = await commentCard(msg, VERTICAL.w, VERTICAL.h);
+  hideLower(true);
+  featured.main = main; featured.vertical = vertical;
   featured.msg = { id: msg.id, author: msg.author, platform: msg.platform, text: msg.text, at: Date.now() };
-  if (mainSwitcher) mainSwitcher.overlay = featured.main;
-  if (vertSwitcher) vertSwitcher.overlay = featured.vertical;
+  applyLayers();
   clearTimeout(featured.timer);
   if (s.featureSeconds > 0) featured.timer = setTimeout(hideFeatured, s.featureSeconds * 1000);
   return featured.msg;
 }
-export function hideFeatured() {
+export function hideFeatured(quiet) {
   clearTimeout(featured.timer);
   featured.main = featured.vertical = featured.msg = null;
-  if (mainSwitcher) mainSwitcher.overlay = null;
-  if (vertSwitcher) vertSwitcher.overlay = null;
+  if (!quiet) applyLayers();
 }
+
+// ---------- graphics layers: logo bug, lower third / comment, countdown ----------
+const gfx = { logo: { main: null, vertical: null }, lower: { main: null, vertical: null, info: null, timer: null }, cd: null };
+export const logoBugFile = () => path.join(paths.slateDir, 'logo-bug.png');
+
+function applyLayers() {
+  // during the countdown the logo is already in the middle of the screen, so no corner logo
+  const pick = (k) => [gfx.cd ? null : gfx.logo[k], gfx.lower[k] || featured[k], gfx.cd?.band?.[k]].filter(Boolean);
+  if (mainSwitcher) mainSwitcher.overlays = pick('main');
+  if (vertSwitcher) vertSwitcher.overlays = pick('vertical');
+}
+
+// (Re)draw the logo bug from the saved settings. Called on start, and when settings change.
+export async function refreshLogoBug() {
+  const s = store.get(); const g = s.graphics;
+  const q = QUALITY[s.quality] || QUALITY['1080p30'];
+  if (g.logoOn && fs.existsSync(logoBugFile())) {
+    const o = { corner: g.logoCorner, sizePct: g.logoSize, opacity: g.logoOpacity };
+    gfx.logo.main = await logoBug(logoBugFile(), q.w, q.h, o);
+    gfx.logo.vertical = await logoBug(logoBugFile(), VERTICAL.w, VERTICAL.h, o);
+  } else { gfx.logo.main = gfx.logo.vertical = null; }
+  applyLayers();
+}
+
+export async function showLower({ name, title }) {
+  const s = store.get();
+  const q = QUALITY[s.quality] || QUALITY['1080p30'];
+  const main = await lowerThird({ name, title }, q.w, q.h);
+  const vertical = await lowerThird({ name, title }, VERTICAL.w, VERTICAL.h);
+  hideFeatured(true);
+  clearTimeout(gfx.lower.timer);
+  gfx.lower = { main, vertical, info: { name, title, at: Date.now() }, timer: null };
+  if (s.graphics.lowerSeconds > 0) gfx.lower.timer = setTimeout(() => hideLower(), s.graphics.lowerSeconds * 1000);
+  applyLayers();
+  // remember it for one-tap reuse
+  store.update((st) => {
+    st.graphics.saved = [{ name, title }, ...st.graphics.saved.filter((x) => x.name !== name || x.title !== title)].slice(0, 12);
+  });
+  return gfx.lower.info;
+}
+export function hideLower(quiet) {
+  clearTimeout(gfx.lower.timer);
+  gfx.lower = { main: null, vertical: null, info: null, timer: null };
+  if (!quiet) applyLayers();
+}
+
+// "Starting soon" countdown: shows instead of the venue feed, then cuts to the venue feed at zero.
+export async function startCountdown({ minutes, title, autoSwitch = true }) {
+  if (!mainSwitcher) throw new Error('Go Live first (with Backup slate on), then start the countdown.');
+  stopCountdown(true);
+  const s = store.get();
+  const q = QUALITY[s.quality] || QUALITY['1080p30'];
+  const endsAt = Date.now() + Math.max(0.25, Math.min(120, Number(minutes) || 5)) * 60_000;
+  const startsAt = 'Starts at ' + new Date(endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const logo = fs.existsSync(logoBugFile()) ? logoBugFile() : null;
+  const cd = { endsAt, title: title || s.eventName || 'Live event', autoSwitch, timer: null, band: null, last: '' };
+  cd.frames = {
+    main: await startingSoonFrame({ title: cd.title, startsAt }, q.w, q.h, logo),
+    vertical: await startingSoonFrame({ title: cd.title, startsAt }, VERTICAL.w, VERTICAL.h, logo),
+  };
+  gfx.cd = cd;
+  mainSwitcher.setSlate(cd.frames.main);
+  if (vertSwitcher) vertSwitcher.setSlate(cd.frames.vertical);
+  setForceSlate(true);
+  const tick = async () => {
+    if (gfx.cd !== cd) return;
+    const left = Math.max(0, Math.ceil((cd.endsAt - Date.now()) / 1000));
+    const text = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Starting now';
+    if (text !== cd.last) {
+      cd.last = text;
+      try {
+        const band = { main: await countdownBand(text, q.w, q.h), vertical: await countdownBand(text, VERTICAL.w, VERTICAL.h) };
+        if (gfx.cd === cd) { cd.band = band; applyLayers(); }
+      } catch (e) { log('countdown draw failed:', e.message); }
+    }
+    if (left <= 0 && cd.autoSwitch) { setTimeout(() => { if (gfx.cd === cd) stopCountdown(); }, 2000); return; }
+    cd.timer = setTimeout(tick, 1000 - (Date.now() % 1000) + 20);
+  };
+  await tick();
+  log(`countdown started: ${cd.title}, ${Math.round((endsAt - Date.now()) / 1000)}s`);
+  return countdownInfo();
+}
+export function stopCountdown(quiet) {
+  const cd = gfx.cd;
+  if (!cd) return;
+  clearTimeout(cd.timer);
+  gfx.cd = null;
+  if (quiet) return;
+  setForceSlate(false);
+  slateChanged().catch(() => {});
+  applyLayers();
+  log('countdown finished — showing the venue feed');
+}
+export const countdownInfo = () => (gfx.cd ? { endsAt: gfx.cd.endsAt, title: gfx.cd.title, autoSwitch: gfx.cd.autoSwitch } : null);
+export const graphicsState = () => ({ lower: gfx.lower.info, countdown: countdownInfo(), logoOn: !!gfx.logo.main })
 export const featuredMessage = () => featured.msg;
 export const programActive = () => !!mainSwitcher;
 
@@ -409,6 +507,7 @@ let cpuPrev = null;
 function wasEverUpSinceLive() { return !!watch.everUp; }
 
 export function startMonitor() {
+  refreshLogoBug().catch((e) => log('logo bug:', e.message));
   const loop = async () => {
     try { await monitor(); } catch (e) { log('monitor error', e.message); }
     try { await runSchedule(); } catch (e) { log('schedule error', e.message); }
@@ -441,6 +540,7 @@ export function status() {
     forceSlate,
     chat: chat.state(),
     featured: featured.msg,
+    graphics: graphicsState(),
     input: health.input,
     vertical: s.verticalSource === 'separate' ? health.vertical : null,
     program: mainSwitcher ? mainSwitcher.status() : null,

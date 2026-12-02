@@ -137,6 +137,8 @@ function renderStatus() {
   const q = { '1080p30': '1080p · 30 FPS', '1080p60': '1080p · 60 FPS', '720p30': '720p · 30 FPS', '720p60': '720p · 60 FPS' }[s.quality] || '';
   $$('[data-qtag]').forEach((t) => { t.textContent = q; });
 
+  renderGfxLive(s);
+
   // stat tiles
   const prog = s.program;
   const frames = prog?.framesOut || 0;
@@ -244,6 +246,7 @@ $('#goLive').addEventListener('click', tryDo(async () => {
       source: $('#sourcePick').value,
       videoFile: $('#videoPick').value,
       endWhenVideoEnds: $('#endWhenDone').checked,
+      countdownMinutes: $('#goCountdown').checked ? Number($('#goCdMin').value) : 0,
     });
     toast('You are live!');
     renderStatus();
@@ -338,6 +341,7 @@ async function loadRecordings() {
     + (r.finished.map((f) => fileRow('finished', f.file, `${size(f.size)} · saved ${dateTime12(f.modified)}`)).join('')
     || (joining.length ? '' : '<p class="muted small">None yet.</p>'));
   renderShorts(r);
+  renderEvents(r);
   const clipJobs = Object.entries(r.joining).filter(([k, v]) => v === 'working' && !r.finished.some((f) => f.file === k) && !joining.includes(k)).map(([k]) => k);
   $('#clipList').innerHTML = clipJobs.map((f) => `<div class="file-row"><div class="info">${esc(f)}<div class="muted">Making the clip…</div></div></div>`).join('')
     + (r.clips.map((f) => fileRow('clips', f.file, `${size(f.size)} · ${dateTime12(f.modified)}`)).join('') || (clipJobs.length ? '' : '<p class="muted small">Tap "Clip that" on the Live tab while streaming.</p>'));
@@ -442,7 +446,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- start ----------
-function renderAll() { renderStatus(); renderDestinations(); renderSettings(); renderPlan(); renderAi(); }
+function renderAll() { renderStatus(); renderDestinations(); renderSettings(); renderPlan(); renderAi(); renderGfxSettings(); }
 
 async function refresh() {
   try { status = await call('GET', '/api/status'); renderStatus(); }
@@ -1059,3 +1063,108 @@ document.addEventListener('click', tryDo(async (e) => {
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.tab === 'live' || b.dataset.tab === 'chat') loadRecentClips().catch(() => {});
 }));
+
+// ---------- graphics: lower thirds, countdown, logo bug ----------
+function renderGfxLive(s) {
+  const g = s.graphics || {};
+  const lines = [];
+  if (g.countdown) {
+    const left = Math.max(0, Math.ceil((g.countdown.endsAt - s.now) / 1000));
+    lines.push(`<div class="row between"><span>⏱ <b>Starting soon</b> — ${left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left` : 'starting now'}${g.countdown.autoSwitch ? ', then the venue feed' : ''}</span><button class="btn" type="button" data-gfx="cdstop">Go to venue feed now</button></div>`);
+  }
+  if (g.lower) lines.push(`<div class="row between"><span>▭ <b>${esc(g.lower.name)}</b>${g.lower.title ? ' · ' + esc(g.lower.title) : ''}</span><button class="btn" type="button" data-gfx="lthide">Hide</button></div>`);
+  if (s.featured) lines.push(`<div class="row between"><span>💬 <b>${esc(s.featured.author)}</b>: ${esc(s.featured.text.slice(0, 80))}</span><button class="btn" type="button" data-gfx="cmhide">Hide</button></div>`);
+  $('#gfxNow').innerHTML = lines.length ? '<div class="small muted">On screen now</div>' + lines.join('') : '';
+  $('#gfxNow').classList.toggle('hidden', !lines.length);
+  const canDraw = s.live && (s.backupSlate || s.source === 'video');
+  $('#cdStartRow').classList.toggle('hidden', !canDraw || !!g.countdown);
+  $('#gfxCard').classList.toggle('dim', !canDraw);
+  const hasLogo = settings?.graphics?.hasLogo;
+  $('#logoQuick').classList.toggle('hidden', !hasLogo);
+  if (hasLogo && document.activeElement !== $('#logoOnQuick')) $('#logoOnQuick').checked = !!settings.graphics.logoOn;
+}
+
+function renderGfxSettings() {
+  const g = settings?.graphics;
+  if (!g) return;
+  $('#ltSaved').innerHTML = g.saved.map((x, i) => `<span class="chip"><button type="button" data-lt="${i}">${esc(x.name)}${x.title ? ' · ' + esc(x.title) : ''}</button><button type="button" class="x" data-ltdel="${i}" aria-label="Remove">✕</button></span>`).join('');
+  $('#bugOn').checked = g.logoOn;
+  $('#bugCorner').value = g.logoCorner;
+  $('#bugSize').value = g.logoSize;
+  $('#bugOpacity').value = g.logoOpacity;
+  $('#ltSecs').value = g.lowerSeconds;
+  $('#bugPrev').classList.toggle('hidden', !g.hasLogo);
+  if (g.hasLogo && !$('#bugPrev').src) $('#bugPrev').src = '/api/graphics/logo.png?' + Date.now();
+}
+
+$('#ltForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  if (!status?.live) throw new Error('Lower thirds show on the broadcast — go live first.');
+  await call('POST', '/api/graphics/lower', { name: $('#ltName').value, title: $('#ltTitle').value });
+  settings = await call('GET', '/api/settings'); renderGfxSettings();
+  toast('Lower third on screen');
+}));
+$('#ltSaved').addEventListener('click', tryDo(async (e) => {
+  const g = settings.graphics;
+  if (e.target.dataset.ltdel !== undefined) {
+    const x = g.saved[Number(e.target.dataset.ltdel)];
+    settings = await call('DELETE', '/api/graphics/saved', x); renderGfxSettings(); return;
+  }
+  if (e.target.dataset.lt !== undefined) {
+    if (!status?.live) throw new Error('Lower thirds show on the broadcast — go live first.');
+    const x = g.saved[Number(e.target.dataset.lt)];
+    $('#ltName').value = x.name; $('#ltTitle').value = x.title;
+    await call('POST', '/api/graphics/lower', x);
+    toast('Lower third on screen');
+  }
+}));
+$('#gfxNow').addEventListener('click', tryDo(async (e) => {
+  const a = e.target.dataset.gfx;
+  if (a === 'lthide') await call('POST', '/api/graphics/lower/hide');
+  if (a === 'cmhide') await call('POST', '/api/chat/hide');
+  if (a === 'cdstop') await call('POST', '/api/graphics/countdown/stop');
+  refresh();
+}));
+$('#cdStart').addEventListener('click', tryDo(async () => {
+  await call('POST', '/api/graphics/countdown', { minutes: Number($('#cdMin').value), title: status?.eventName });
+  toast('Countdown on screen'); refresh();
+}));
+$('#logoOnQuick').addEventListener('change', tryDo(async (e) => {
+  settings = await call('PUT', '/api/settings', { graphics: { logoOn: e.target.checked } });
+  renderGfxSettings(); toast(e.target.checked ? 'Logo on' : 'Logo off');
+}));
+$('#bugForm').addEventListener('submit', tryDo(async (e) => {
+  e.preventDefault();
+  settings = await call('PUT', '/api/settings', { graphics: {
+    logoOn: $('#bugOn').checked, logoCorner: $('#bugCorner').value, logoSize: Number($('#bugSize').value),
+    logoOpacity: Number($('#bugOpacity').value), lowerSeconds: Number($('#ltSecs').value),
+  } });
+  renderGfxSettings(); toast('Saved');
+}));
+$('#bugFile').addEventListener('change', tryDo(async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  settings = await call('POST', '/api/graphics/logo', undefined, f);
+  $('#bugPrev').src = '/api/graphics/logo.png?' + Date.now();
+  renderGfxSettings(); toast('Logo saved and turned on'); e.target.value = '';
+}));
+
+// ---------- past events: stats + client delivery link ----------
+function renderEvents(r) {
+  const fmtLen = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+  $('#eventList').innerHTML = (r.events || []).map((e) => {
+    const st = e.stats || {};
+    const v = (p, n) => (st[p] ? `<span>${n}: peak <b>${st[p].peak}</b>, avg <b>${st[p].average}</b></span>` : '');
+    const link = location.origin + e.deliverUrl;
+    return `<div class="ev"><div><b>${esc(e.name)}</b> <span class="muted small">${dateTime12(e.start)}</span></div>
+      <div class="nums"><span>Length <b>${e.end ? fmtLen(e.end - e.start) : '—'}</b></span>${v('youtube', 'YouTube viewers')}${v('facebook', 'Facebook viewers')}
+        ${st.chatMessages !== undefined ? `<span>Chat messages <b>${st.chatMessages}</b></span>` : ''}
+        <span>Shorts <b>${e.counts?.shorts ?? 0}</b></span><span>Clips <b>${e.counts?.clips ?? 0}</b></span></div>
+      <div class="row gap"><button class="btn" type="button" data-copylink="${esc(link)}">Copy client link</button><a class="btn" href="${esc(e.deliverUrl)}" target="_blank" rel="noopener">Open client page</a></div></div>`;
+  }).join('') || '<p class="muted small">No events yet.</p>';
+}
+document.addEventListener('click', (e) => {
+  const link = e.target.dataset?.copylink;
+  if (!link) return;
+  (navigator.clipboard?.writeText(link) || Promise.reject()).then(() => toast('Client link copied — paste it into a text or email'), () => prompt('Copy this link:', link));
+});

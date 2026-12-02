@@ -336,8 +336,10 @@ export class Switcher extends EventEmitter {
     const backlog = enc.stdin.writableLength;
     this.stats.encoderSlow = backlog > this.frameSize * fps; // more than 1 second behind
     if (backlog > this.frameSize * fps * 3) { this.stats.drops++; return; } // badly behind: skip this tick
-    if (this.overlay) {
-      try { video = blend(video, this.overlay, o.h); } catch { this.overlay = null; }
+    if (this.overlays?.length) {
+      for (const ov of this.overlays) {
+        try { video = blend(video, ov, o.h); } catch { /* skip a broken layer */ }
+      }
     }
     enc.stdin.write(video);
     enc.stdio[3].write(audio || this.silence);

@@ -249,3 +249,25 @@ main { grid-column: 2; max-width: 1480px; width: 100%; margin: 0; padding: 22px 
   .cols { columns: 1; }
   .cols > * { margin-bottom: 10px; }
 }
+
+/* graphics */
+.lt-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.lt-form input { margin-top: 0; }
+.lt-form .btn { margin: 0; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; background: #222836; border: 1px solid var(--line); border-radius: 99px; font-size: 13px; }
+.chip button { background: none; border: 0; color: var(--text); font: inherit; padding: 6px 4px 6px 12px; cursor: pointer; }
+.chip button.x { color: var(--muted); padding: 6px 10px 6px 4px; }
+.gfx-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.gfx-row .btn { margin: 0; }
+.mini-num { display: inline-block; width: 70px; padding: 8px; margin: 0 4px; }
+.gfx-now { background: #0b0e14; border: 1px solid var(--gold); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 14px; display: grid; gap: 6px; }
+.gfx-now .row .btn { margin: 0; padding: 6px 10px; font-size: 13px; }
+.bug-prev { max-height: 60px; max-width: 160px; background: repeating-conic-gradient(#333 0 25%, #222 0 50%) 0 0 / 16px 16px; border-radius: 6px; padding: 4px; }
+.ev { padding: 10px 0; border-top: 1px solid var(--line); }
+.ev:first-child { border-top: 0; }
+.ev .nums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+.ev .nums b { color: var(--text); }
+.ev .btn { margin: 4px 0 0; font-size: 13px; padding: 8px 10px; }
+@media (max-width: 900px) { .lt-form { grid-template-columns: 1fr; } }
+#gfxCard.dim form, #gfxCard.dim .chips { opacity: .55; }

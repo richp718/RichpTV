@@ -80,6 +80,24 @@
         <div class="vu"><span>R</span><div class="vu-bar"><div data-vu="r"></div></div><span class="vu-db" data-vudb="r">—</span></div>
         <div class="row gap mon-ctl"><button class="btn" id="slateBtn" type="button">Backup slate</button><span class="muted small">Puts the “We’ll be right back” screen up by hand.</span></div>
       </div>
+      <div class="card" id="gfxCard">
+        <div class="row between"><h2>Graphics</h2><span class="muted small">Drawn on the broadcast by the server</span></div>
+        <div id="gfxNow" class="gfx-now hidden"></div>
+        <form id="ltForm" class="lt-form">
+          <input id="ltName" maxlength="48" placeholder="Name, e.g. Dr. Sarah Johnson">
+          <input id="ltTitle" maxlength="70" placeholder="Title, e.g. Keynote Speaker">
+          <button class="btn primary" type="submit">Show lower third</button>
+        </form>
+        <div id="ltSaved" class="chips"></div>
+        <div class="gfx-row">
+          <div class="row gap" id="cdStartRow">
+            <span class="small">Starting soon countdown</span>
+            <input type="number" id="cdMin" min="1" max="120" value="5" class="mini-num"> <span class="small muted">min</span>
+            <button class="btn" type="button" id="cdStart">Start countdown</button>
+          </div>
+          <label class="check small" id="logoQuick"><input type="checkbox" id="logoOnQuick"> Logo in the corner</label>
+        </div>
+      </div>
       <div class="card hidden" id="liveCtl">
         <div class="row between"><div><b id="liveName"></b><div class="muted" id="liveSince"></div></div></div>
                 <button id="endBtn" class="btn danger wide">End event</button>
@@ -100,6 +118,7 @@
           <label>Video<select id="videoPick"></select></label>
           <label class="check"><input type="checkbox" id="endWhenDone" checked> End the broadcast when the video finishes</label>
         </div>
+        <label class="check"><input type="checkbox" id="goCountdown"> Start with a "Starting soon" countdown of <input type="number" id="goCdMin" min="1" max="120" value="5" class="mini-num"> minutes</label>
         <p class="muted small" id="nextSched"></p>
         <button id="goLive" class="btn live wide">Go Live</button>
       </div>
@@ -304,6 +323,11 @@
       </div>
       <div class="cols">
       <div class="card">
+        <h2>Past events</h2>
+        <p class="muted small">Stats for each event, and a private link you can send the client to watch and download their recording, shorts and clips.</p>
+        <div id="eventList"></div>
+      </div>
+      <div class="card">
         <div class="row between"><h2>Finished recordings</h2><span class="muted small" id="diskFree"></span></div>
         <p class="muted small">Each event is saved as one MP4 when you press End event.</p>
         <div id="finishedList"></div>
@@ -397,6 +421,18 @@
         </div>
         <p class="muted small">Use a 1920×1080 PNG or JPG. The vertical version is made automatically.</p>
       </div>
+
+      <form class="card" id="bugForm">
+        <h2>Logo on the broadcast</h2>
+        <p class="muted small">Your logo (or a client's) in a corner of the picture the whole time. A PNG with a see-through background looks best. It is also used on the "Starting soon" screen.</p>
+        <div class="row gap"><img id="bugPrev" class="bug-prev hidden" alt="logo"><label class="btn file">Upload logo<input type="file" id="bugFile" accept="image/png,image/jpeg"></label></div>
+        <label class="check"><input type="checkbox" id="bugOn"> Show the logo on the broadcast</label>
+        <label>Corner<select id="bugCorner"><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></label>
+        <label>Size (% of the picture width)<input type="number" id="bugSize" min="4" max="30"></label>
+        <label>Opacity (%)<input type="number" id="bugOpacity" min="20" max="100" step="5"></label>
+        <label>Keep lower thirds up for (seconds, 0 = until you hide them)<input type="number" id="ltSecs" min="0" max="600"></label>
+        <button class="btn primary" type="submit">Save</button>
+      </form>
 
       <div class="card" id="connCard">
         <h2>Platform connections</h2>

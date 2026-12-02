@@ -21,6 +21,8 @@ texts your phone if anything goes wrong.
 | Client presets, scheduled streams, pre-recorded video played as live | ✅ |
 | **AI shorts**: captions on clips, best moments found after each event, transcripts (free, on the NAS or your RTX 3060 PC) — see [AI-CLIPS.md](AI-CLIPS.md) | ✅ |
 | **Chat**: YouTube + Facebook in one feed, reply, comments on screen, viewer counts, titles pushed, shorts posted — see [CONNECT.md](CONNECT.md) | ✅ |
+| **Graphics**: logo bug, lower thirds, "Starting soon" countdown that cuts to the venue feed at zero | ✅ |
+| **After the event**: stats per event, private client download page | ✅ |
 | Hardware (video chip) encoding on Intel machines like the Synology DS220+ | ✅ automatic, falls back to software |
 
 Coming next: Stage 2 (presets per client, viewer counts), Stage 3 (combined chat),
@@ -161,6 +163,22 @@ until the YoloBox connects. The server must be on.
 Upload a finished MP4 under **Videos to play as live**. Then either pick it on the Live tab
 ("What to stream" → *Play an uploaded video as live*) or schedule it. It plays once at normal
 speed on every destination and ends the broadcast when it finishes.
+
+### Graphics (Live Studio → Graphics)
+All drawn on the broadcast by the server, so they appear on every platform (needs Backup slate ON).
+- **Logo in the corner**: upload your logo (or a client's) under **Settings → Logo on the broadcast**
+  — pick the corner, size and opacity. Tick/untick **Logo in the corner** on the Graphics card any time.
+- **Lower thirds**: type a name and title → **Show lower third**. It stays up 10 seconds (change in
+  Settings). Names you've used appear as buttons for one-tap reuse.
+- **"Starting soon" countdown**: tick it on the Go Live card (or tap **Start countdown** once live).
+  Viewers see your logo, the event name, the start time and a big countdown; at zero it cuts to the
+  venue feed by itself. **Go to venue feed now** ends it early.
+
+### After the event (Recordings → Past events)
+Each event shows its length, peak/average viewers per platform, chat messages, shorts and clips.
+**Copy client link** gives you a private page (no login) where the client can watch and download
+their full recording, highlight shorts and clips. Send it by text or email. (On the NAS, the link
+only works outside your home once VENUE.md is set up — copy it while using your outside address.)
 
 ### Settings worth knowing
 - **Quality:** 1080p 30fps is the default. 1080p 60fps for basketball needs a
