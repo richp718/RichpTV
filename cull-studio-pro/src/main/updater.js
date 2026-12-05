@@ -1,8 +1,10 @@
-// In-app updates from the public GitHub release "cull-studio-latest" (rolling: the Windows CI job
-// replaces its files on every build). Only the installed (NSIS) app can update itself; the portable
-// .exe and a source checkout are told where to download instead.
+// In-app updates from the public GitHub release "cull-studio-latest" (rolling: published by the
+// Windows CI job when run by hand). The installed app uses electron-updater; the portable .exe
+// downloads its replacement and swaps itself on restart (portable-update.js).
 const { app, shell } = require('electron');
+const portable = require('./portable-update');
 const RELEASE_PAGE = 'https://github.com/richp718/RichpTV/releases/tag/cull-studio-latest';
+let pfeed = null, pfile = null;
 let updater = null, send = () => {}, state = { state: 'idle' }, getWin = () => null;
 
 function set(s) { state = { ...s, current: app.getVersion() }; send(state); }
@@ -35,8 +37,19 @@ function friendly(err) {
 async function check() {
   const k = kind();
   if (k === 'dev') { set({ state: 'unsupported', message: 'Updates work in the installed app, not when running from source.' }); return state; }
+  if (k === 'portable') {
+    try {
+      const feed = await portable.latest();
+      if (newer(feed.version, app.getVersion())) { pfeed = feed; set({ state: 'available', version: feed.version }); }
+      else set({ state: 'none' });
+      return state;
+    } catch (err) {
+      if (!/no-portable-feed/.test(String(err && err.message))) { set({ state: 'error', message: friendly(err) }); return state; }
+      // release published before portable.yml existed: fall through to the download page
+    }
+  }
   if (k !== 'installed') {
-    // Portable / other: compare versions through the release feed, then offer the download page.
+    // Other: compare versions through the release feed, then offer the download page.
     try {
       const r = await fetch('https://github.com/richp718/RichpTV/releases/download/cull-studio-latest/latest.yml', { headers: { 'user-agent': 'CullStudioPro' } });
       if (!r.ok) throw new Error(r.status === 404 ? '404' : 'HTTP ' + r.status);
@@ -55,14 +68,28 @@ function newer(a, b) {
 }
 async function download() {
   if (state.state === 'manual') { shell.openExternal(state.url); return state; }
+  if (kind() === 'portable' && pfeed) {
+    set({ state: 'downloading', version: pfeed.version, percent: 0 });
+    try {
+      pfile = await portable.download(pfeed, process.env.PORTABLE_EXECUTABLE_FILE, pc => set({ state: 'downloading', version: pfeed.version, percent: pc }));
+      set({ state: 'ready', version: pfeed.version });
+    } catch (err) { set({ state: 'error', message: friendly(err) }); }
+    return state;
+  }
   if (!updater) return state;
   set({ state: 'downloading', version: state.version, percent: 0 });
   try { await updater.downloadUpdate(); } catch (err) { set({ state: 'error', message: friendly(err) }); }
   return state;
 }
 function install() {
-  if (!updater || state.state !== 'ready') return false;
+  if (state.state !== 'ready') return false;
   const w = getWin(); if (w) w.forceClose = true; // skip the save-before-close round trip; the page already saved
+  if (kind() === 'portable' && pfile) {
+    portable.swapLater(pfile, process.env.PORTABLE_EXECUTABLE_FILE);
+    setImmediate(() => app.quit());
+    return true;
+  }
+  if (!updater) return false;
   setImmediate(() => updater.quitAndInstall(false, true));
   return true;
 }

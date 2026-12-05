@@ -79,7 +79,58 @@ function paint(el, i) {
   el.dataset.i = i;
   el.className = classOf(it, i);
   el.innerHTML = S.layout === 'list' ? rowHtml(it) : cardHtml(it, i);
+  sharpen(el, it);
 }
+function sharpen(el, it, need = needPx()) {
+  if (S.layout === 'list' || !it || !it.a || it.err || need <= (it.a.te || 480)) return;
+  const k = bigKey(it), u = BIG.get(k), im = el.querySelector('.im');
+  if (typeof u === 'string' && u.startsWith('csp:')) { if (im && !im.style.backgroundImage.includes('/big/')) im.style.backgroundImage = `url('${u}')`; }
+  else if (!u) { bigQ.add(k); queueMicrotask(pumpBig); }
+}
+// ---------- sharp thumbnails for big cards ----------
+// The analysis keeps a 480 px thumbnail. When a card is shown wider than that on screen (large grid
+// size, high-DPI monitor), a 1600 px version is made once from the full-size preview and cached, so
+// photos stay sharp instead of being stretched.
+const BIG_EDGE = 1600, BIG = new Map(), bigQ = new Set(); let bigBusy = 0;
+// Long-edge pixels a thumbnail needs so it is not stretched: the card is filled edge to edge, and a
+// portrait photo in a landscape card needs its short edge (2/3 of the long edge) to cover the width.
+function needPx() { const g = geom(); return g.cw * (window.devicePixelRatio || 1) * 1.5; }
+const bigKey = it => `${S.project.id}|${it.id}|${it.tv || 0}`;
+async function makeBig(it, pid) {
+  const url = `csp://cache/${pid}/big/${it.id}.jpg?v=${it.tv || 0}`;
+  const have = await fetch(url, { cache: 'no-store' }).catch(() => null);
+  if (have && have.ok) return url;
+  const r = await fetch(previewUrl(it)); if (!r.ok) throw new Error('preview ' + r.status);
+  const bm = await createImageBitmap(await r.blob());
+  const k = Math.min(1, BIG_EDGE / Math.max(bm.width, bm.height));
+  // Halve in steps for a clean downscale from 24–45 MP previews
+  let src = bm, w = bm.width, h = bm.height;
+  while (w * k < w / 2) {
+    const c = new OffscreenCanvas(Math.round(w / 2), Math.round(h / 2)), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); src = c; w = c.width; h = c.height;
+  }
+  const c = new OffscreenCanvas(Math.round(bm.width * k), Math.round(bm.height * k)), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); bm.close();
+  const put = await fetch(url, { method: 'PUT', body: await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 }) });
+  if (!put.ok) throw new Error('cache write');
+  return url;
+}
+function pumpBig() {
+  while (bigBusy < 2 && bigQ.size) {
+    // only work on cards that are still on screen
+    const shown = new Map(); for (const [i, el] of els) { const it = S.view[i]; if (it && S.project) shown.set(bigKey(it), [it, el]); }
+    let k = null; for (const q of bigQ) { bigQ.delete(q); if (shown.has(q) && !BIG.has(q)) { k = q; break; } }
+    if (!k) return;
+    const [it] = shown.get(k), pid = S.project.id;
+    bigBusy++; BIG.set(k, 'pending');
+    makeBig(it, pid).then(u => {
+      BIG.set(k, u);
+      for (const [i, el] of els) { const x = S.view[i]; if (x && S.project && bigKey(x) === k && S.layout !== 'list') { const im = el.querySelector('.im'); if (im) im.style.backgroundImage = `url('${u}')`; } }
+    }).catch(() => BIG.set(k, 'failed')).finally(() => { bigBusy--; pumpBig(); });
+  }
+}
+// BIG holds 'pending' / 'failed' markers too; only a string starting with csp: is a usable URL
+
 // Selection changes only touch classes, so the element under the mouse survives a double-click.
 function paintSel(el, i) { if (S.view[i]) el.className = classOf(S.view[i], i); }
 function drawGrid(full) {
@@ -97,6 +148,7 @@ function drawGrid(full) {
     if (!el) { el = document.createElement('div'); paint(el, i); cells.appendChild(el); els.set(i, el); }
     place(el, i, g);
   }
+  if (S.layout !== 'list') { const need = needPx(); for (const [i, el] of els) sharpen(el, S.view[i], need); }
 }
 function repaintIds(ids) {
   for (const id of ids) { const i = idx.get(id); const el = i != null && els.get(i); if (el) paint(el, i); }

@@ -66,7 +66,7 @@ async function handle(req) {
     if (u.host === 'cache') {
       // cache/<projectId>/<kind>/<name>.jpg
       const [pid, kind, name] = rel.split('/');
-      if (!/^[a-z0-9-]+$/i.test(pid || '') || !/^(thumb|mid)$/.test(kind || '') || !/^[a-z0-9-]+\.jpg$/i.test(name || '')) return notFound();
+      if (!/^[a-z0-9-]+$/i.test(pid || '') || !/^(thumb|mid|big)$/.test(kind || '') || !/^[a-z0-9-]+\.jpg$/i.test(name || '')) return notFound();
       const dir = path.join(store.cacheDir(pid), kind);
       const f = path.join(dir, name);
       if (req.method === 'PUT') {

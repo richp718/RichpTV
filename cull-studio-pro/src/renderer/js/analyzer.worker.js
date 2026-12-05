@@ -8,7 +8,7 @@ import ModuleFactory from '/vendor/mediapipe/wasm/vision_wasm_module_internal.js
 let cfg = null, landmarker = null, embedder = null, backend = 'none', glRenderer = '', mlError = null;
 const EYE_A = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
 const EYE_B = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
-const ANALYSIS_EDGE = 1600, THUMB_EDGE = 480;
+const ANALYSIS_EDGE = 1600, THUMB_EDGE = 1024; // 1024 px keeps grid photos sharp on high-DPI screens
 
 function glInfo() {
   try {
@@ -252,7 +252,7 @@ async function analyse(job) {
   const tk = Math.min(1, THUMB_EDGE / Math.max(aw, ah));
   const tc = new OffscreenCanvas(Math.round(aw * tk), Math.round(ah * tk));
   const tcx = tc.getContext('2d'); tcx.imageSmoothingQuality = 'high'; tcx.drawImage(cv, 0, 0, tc.width, tc.height);
-  await fetch(`csp://cache/${job.projectId}/thumb/${job.id}.jpg`, { method: 'PUT', body: await tc.convertToBlob({ type: 'image/jpeg', quality: 0.82 }) });
+  await fetch(`csp://cache/${job.projectId}/thumb/${job.id}.jpg`, { method: 'PUT', body: await tc.convertToBlob({ type: 'image/jpeg', quality: 0.86 }) });
   if (isTiff) { // TIFFs cannot be shown by an <img>; keep a large JPEG for the viewer
     const mk = Math.min(1, 3000 / Math.max(W, H)), mc = new OffscreenCanvas(Math.round(W * mk), Math.round(H * mk));
     const mx = mc.getContext('2d'); mx.imageSmoothingQuality = 'high'; mx.drawImage(bitmap, 0, 0, mc.width, mc.height);
@@ -302,7 +302,7 @@ async function analyse(job) {
   const tmax = sorted[0] || 1;
   return {
     a: {
-      v: 3, src, w: W, h: H, sharp: +sharp.toFixed(2), coh: +coh.toFixed(3),
+      v: 3, te: THUMB_EDGE, src, w: W, h: H, sharp: +sharp.toFixed(2), coh: +coh.toFixed(3),
       tiles: { c: cols, r: rows, v: tiles.map(v => Math.round(v / tmax * 255)) },
       clipHi: +(clipHi / n).toFixed(4), clipLo: +(clipLo / n).toFixed(4), mean: Math.round(mean),
       p05: pct(0.05), p50: pct(0.5), p95: pct(0.95), hi: +(hi / n).toFixed(3), lo: +(lo / n).toFixed(3),

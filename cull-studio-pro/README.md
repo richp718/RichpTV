@@ -33,8 +33,8 @@ Data locations:
 
 **Updates:** the installed version checks the `cull-studio-latest` GitHub release 8 seconds after start
 and every 4 hours (turn it off in Settings → Updates). When a newer build is there, the title bar
-shows **Update**: click it to download, then **Restart to update**. The portable exe cannot update
-itself; it shows a link to the download instead. A release is published only when someone runs the
+shows **Update**: click it to download, then **Restart to update**. The portable exe updates itself
+too: it downloads the new exe next to itself, checks its SHA-512, and swaps it in on restart. A release is published only when someone runs the
 workflow by hand with *publish* ticked.
 
 ## Home screen

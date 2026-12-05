@@ -50,6 +50,7 @@ jobs:
         run: |
           python test/make-fixtures.py test/sample-images test/fixtures
           FIXTURES=test/fixtures npm test
+          node test/portable-swap-test.js
 
       - name: Set version
         run: |
@@ -59,20 +60,24 @@ jobs:
           echo "Building version $V"
 
       - name: Build installer and portable exe
-        run: npx electron-builder --win nsis portable --x64 --publish never
+        run: |
+          npx electron-builder --win nsis portable --x64 --publish never
+          # Feed for the portable exe's self-update (electron-updater's latest.yml covers only the installer)
+          node -e "const f=require('fs'),c=require('crypto'),b=f.readFileSync('dist/CullStudioPro-Portable.exe');f.writeFileSync('dist/portable.yml','version: '+process.env.VERSION+'\npath: CullStudioPro-Portable.exe\nsha512: '+c.createHash('sha512').update(b).digest('base64')+'\nsize: '+b.length+'\n')"
+          cat dist/portable.yml
 
       - name: Publish to the release the app updates from
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         run: |
           cd dist
           ls -la
-          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe and run it. Installed copies update themselves from here."
+          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe (or the portable exe) and run it. Both update themselves from here."
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
           fi
           # Program files first, latest.yml last, so the app never sees a version whose files are missing.
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber CullStudioPro-Setup.exe CullStudioPro-Setup.exe.blockmap CullStudioPro-Portable.exe
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber latest.yml
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber latest.yml portable.yml
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false
 
       - uses: actions/upload-artifact@v4

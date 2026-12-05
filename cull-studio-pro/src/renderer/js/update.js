@@ -10,7 +10,7 @@ function render() {
   const b = $('#updBtn'); if (!b) return;
   b.classList.remove('busy'); b.hidden = false;
   if (st.state === 'available') { b.innerHTML = `${ICON_DL}Update to ${st.version}`; b.title = `Version ${st.version} is ready to download (you have ${st.current})`; }
-  else if (st.state === 'manual') { b.innerHTML = `${ICON_DL}Get version ${st.version}`; b.title = 'The portable app cannot update itself: opens the download page'; }
+  else if (st.state === 'manual') { b.innerHTML = `${ICON_DL}Get version ${st.version}`; b.title = 'Opens the download page'; }
   else if (st.state === 'downloading') { b.classList.add('busy'); b.innerHTML = `Downloading update ${st.percent || 0}%`; b.title = ''; }
   else if (st.state === 'ready') { b.innerHTML = `${ICON_RS}Restart to update`; b.title = `Version ${st.version} is downloaded. Your project is saved first.`; }
   else b.hidden = true;
@@ -19,7 +19,7 @@ function render() {
     checking: 'Checking…',
     none: `You have the latest version (${st.current}).`,
     available: `Version ${st.version} is available (you have ${st.current}). Use the Update button at the top.`,
-    manual: `Version ${st.version} is available. This is the portable app, so download the new version from the releases page (the button at the top opens it), or use the installer to get automatic updates.`,
+    manual: `Version ${st.version} is available. The button at the top opens the download page.`,
     downloading: `Downloading version ${st.version}: ${st.percent || 0}%`,
     ready: `Version ${st.version} is downloaded. Click "Restart to update" at the top.`,
     error: `Could not check for updates: ${st.message || 'unknown error'}`,

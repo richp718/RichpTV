@@ -1,0 +1,24 @@
+// Windows-only check of the portable self-update swap: the batch file must wait while the target is
+// locked, then replace it, with a path containing spaces and brackets. Run by the Windows CI job.
+const fs = require('fs'), path = require('path'), os = require('os');
+const { swapLater, parseYml } = require('../src/main/portable-update');
+const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
+ok('portable.yml parses', JSON.stringify(parseYml("version: 0.9.12\npath: CullStudioPro-Portable.exe\nsha512: abc+/=\nsize: 123\n")) === JSON.stringify({ version: '0.9.12', size: 123, sha512: 'abc+/=', file: 'CullStudioPro-Portable.exe' }));
+if (process.platform !== 'win32') { console.log('skip  swap test (Windows only)'); process.exit(); }
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cull swap (test) '));
+  const dst = path.join(dir, 'Cull Studio Pro.exe'), src = path.join(dir, 'CullStudioPro-Portable.update.exe');
+  fs.writeFileSync(dst, 'old'); fs.writeFileSync(src, 'new');
+  // Hold the target open with exclusive sharing (like a running exe) for 3 s
+  const { spawn } = require('child_process');
+  const locker = spawn('powershell', ['-NoProfile', '-Command', `$f=[System.IO.File]::Open('${dst.replace(/'/g, "''")}','Open','Read','None'); Start-Sleep -Seconds 3; $f.Close()`], { stdio: 'ignore' });
+  await new Promise(r => setTimeout(r, 1200));
+  const t0 = Date.now();
+  const code = await swapLater(src, dst, { run: false, wait: true });
+  const waited = Date.now() - t0;
+  await new Promise(r => locker.on('exit', r));
+  ok(`swap exit code 0 (got ${code})`, code === 0);
+  ok(`waited for the lock (${waited} ms)`, waited > 800);
+  ok('target replaced', fs.readFileSync(dst, 'utf8') === 'new');
+  ok('downloaded file moved away', !fs.existsSync(src));
+})().catch(e => { console.error(e); process.exit(1); });
