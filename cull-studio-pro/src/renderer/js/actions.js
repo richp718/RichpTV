@@ -109,8 +109,10 @@ function change(items, fn, msg) {
   return rec.length;
 }
 export function setFlag(v, list = targets()) {
-  const all = list.every(it => it.flag === v && it.flagSource === 'user');
-  const n = change(list, it => { it.flag = all ? 0 : v; it.flagSource = all ? null : 'user'; });
+  // Pressing Pick on a photo that is already picked (by you or by the AI) un-picks it; same for Reject.
+  // A cleared photo is marked as your decision, so automatic culling won't flag it again.
+  const all = v !== 0 && list.every(it => it.flag === v);
+  const n = change(list, it => { it.flag = all ? 0 : v; it.flagSource = 'user'; });
   if (list.length > 1 && n) toast(`${v === 1 ? 'Picked' : v === -1 ? 'Rejected' : 'Cleared'} ${n} photos`);
   return n;
 }

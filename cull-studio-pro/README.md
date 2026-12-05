@@ -128,7 +128,7 @@ A RAW with no usable embedded preview is reported as an error; the app does not 
 
 | Key | Action |
 |---|---|
-| P / X / U | Pick / Reject / Unflag |
+| P / X / U | Pick / Reject / Unflag. Pressing P on a picked photo (including an AI pick) un-picks it; same for X. Every photo also has ✓ and ✕ buttons under it, and the corner badge can be clicked to undo it |
 | 1–5, 0 | Star rating, clear rating (or click the stars under any photo, or in the large view) |
 | 6–9 | Red, Yellow, Green, Blue label |
 | A | Accept the recommendation |

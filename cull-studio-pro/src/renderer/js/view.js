@@ -43,20 +43,23 @@ function tagsHtml(it) {
   if (it.g) t.push(`<span class="t-grp" title="${esc(it.gKind)} group">${it.gKind === 'bracket' ? 'Bracket' : it.gKind === 'burst' ? 'Burst' : it.gKind === 'duplicate' ? 'Duplicate' : 'Similar'} ${it.gRank}/${it.gSize}</span>`);
   return t.join('');
 }
+function flagBtns(it) {
+  return `<span class="fbtns"><button class="fb k ${it.flag === 1 ? 'on' : ''}" data-flag="1" title="${it.flag === 1 ? 'Un-pick (P)' : 'Pick (P)'}">${icon('check')}</button><button class="fb r ${it.flag === -1 ? 'on' : ''}" data-flag="-1" title="${it.flag === -1 ? 'Un-reject (X)' : 'Reject (X)'}">${icon('x')}</button></span>`;
+}
 function cardHtml(it, i) {
   const url = thumbUrl(it);
-  const flag = it.flag === 1 ? `<span class="badge b-flag k ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Picked automatically' : 'Picked'}">${icon('check')}</span>`
-    : it.flag === -1 ? `<span class="badge b-flag r ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Rejected automatically' : 'Rejected'}">${icon('x')}</span>` : '';
+  const flag = it.flag === 1 ? `<button class="badge b-flag k ${it.flagSource === 'ai' ? 'ai' : ''}" data-flag="1" title="${it.flagSource === 'ai' ? 'Picked automatically' : 'Picked'}: click to un-pick">${icon('check')}</button>`
+    : it.flag === -1 ? `<button class="badge b-flag r ${it.flagSource === 'ai' ? 'ai' : ''}" data-flag="-1" title="${it.flagSource === 'ai' ? 'Rejected automatically' : 'Rejected'}: click to un-reject">${icon('x')}</button>` : '';
   const rec = showRec() && it.rec ? (it.maybe ? `<span class="badge b-rec m" title="Maybe: a borderline keep, worth a quick look">?</span>` : `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>`) : '';
   const stackB = S.stack && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
   return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
-  <div class="ft"><div class="stars">${starHtml(it.stars)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
+  <div class="ft"><div class="ftr"><div class="stars">${starHtml(it.stars)}</div>${flagBtns(it)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
 }
 function rowHtml(it) {
   const url = thumbUrl(it);
-  const dec = it.flag === 1 ? '<span class="pill k">Pick</span>' : it.flag === -1 ? '<span class="pill r">Reject</span>' : '<span class="pill n">—</span>';
+  const dec = flagBtns(it);
   const rec = showRec() && it.rec ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">${it.rec}</span>` : '';
   return `<div class="th" style="${url ? `background-image:url('${url}')` : ''}"></div><div class="c">${esc(displayName(it))}</div><div class="c">${fmtTime(it.capture)}</div>
     <div class="c">${esc(it.meta && it.meta.camera || '—')}</div><div class="num">${showRec() && it.score != null ? it.score : '—'}</div><div class="stars rowstars">${starHtml(it.stars)}</div><div>${dec}</div><div>${rec}</div><div class="c" style="font-size:13px;color:var(--dim)">${tagsHtml(it).replace(/<[^>]+>/g, ' ').trim() || (it.reasons && it.reasons[0] ? esc(it.reasons[0].t) : '')}</div>`;
@@ -314,6 +317,14 @@ export function initView() {
       const list = S.sel.has(it.id) && S.sel.size > 1 ? [...S.sel].map(id => S.project.items.find(x => x.id === id)).filter(Boolean) : [it];
       if (!S.sel.has(it.id)) setCur(i, { scroll: false });
       setStars(it.stars === n ? 0 : n, list);
+      return;
+    }
+    const fb = e.target.closest('[data-flag]');
+    if (fb) {
+      e.stopPropagation();
+      const list = S.sel.has(it.id) && S.sel.size > 1 ? [...S.sel].map(id => S.project.items.find(x => x.id === id)).filter(Boolean) : [it];
+      if (!S.sel.has(it.id)) setCur(i, { scroll: false });
+      setFlag(+fb.dataset.flag, list);
       return;
     }
     if (e.target.closest('[data-open]')) { setCur(i, { scroll: false }); emit('loupe'); return; }

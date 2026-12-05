@@ -537,3 +537,17 @@ table.t th { color: var(--dim); font-weight: 500; }
 .actall { max-height: 60vh; overflow: auto; }
 @media (max-width: 1500px) { .htop { grid-template-columns: repeat(3, minmax(0, 1fr)); } .hero { grid-column: 1 / -1; min-height: 140px; } .hmain { grid-template-columns: minmax(0, 1fr) 380px; } }
 @media (max-width: 1250px) { .hmain { grid-template-columns: 1fr; } }
+
+/* Pick / Reject toggles on every photo */
+.card .ftr { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.fbtns { display: inline-flex; gap: 4px; flex: none; }
+.fb { width: 30px; height: 24px; border-radius: 7px; border: 1px solid var(--line); background: #ffffff08; color: #8a8c94; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.fb svg { width: 15px; height: 15px; }
+.fb.k:hover { color: var(--keep); border-color: #22c55e88; }
+.fb.r:hover { color: var(--rej); border-color: #ef444488; }
+.fb.k.on { background: var(--keep); border-color: var(--keep); color: #fff; }
+.fb.r.on { background: var(--rej); border-color: var(--rej); color: #fff; }
+button.badge.b-flag { border: 0; padding: 0; color: #fff; cursor: pointer; }
+button.badge.b-flag:hover { filter: brightness(1.15); outline: 2px solid #fff8; }
+/* the magnifier moves left of the Pick/Reject badge so both stay clickable */
+.card .b-flag ~ .open { right: 50px; }
