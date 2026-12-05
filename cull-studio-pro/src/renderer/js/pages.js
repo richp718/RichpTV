@@ -1,4 +1,5 @@
 // Projects, AI Profiles, Settings, Help and Export pages.
+import { checkForUpdates } from './update.js';
 import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayName, toast, modal, confirmBox, promptBox, uid, on, emit } from './state.js';
 import { save, rescore, refresh, markDirty, activeProfile } from './actions.js';
 import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
@@ -118,8 +119,8 @@ export async function renderSettings() {
     <div class="keys" style="margin-top:10px">${Object.keys(NAMES).map(a => `<div class="k"><span>${NAMES[a]}</span><button data-k="${a}">${esc(keyLabel(keys[a]))}</button></div>`).join('')}</div>
     <div style="margin-top:12px"><button class="btn" id="sKeysReset">Restore default keys</button></div></div>
   <div class="card2"><h3>Updates</h3>
-    <div class="field"><span>Update source<small>A GitHub "latest release" API URL</small></span><div class="in"><input type="url" id="sUpd" value="${esc(s.updateUrl)}" placeholder="https://api.github.com/repos/OWNER/REPO/releases/latest"><button class="btn" id="sCheck">Check for updates</button></div></div>
-    <p class="note" id="sUpdMsg">Version ${esc(S.sys.version)}. No update server exists yet; set one here when releases are published.</p></div>
+    <div class="field"><span>Updates<small>New versions come from the Cull Studio Pro releases page on GitHub</small></span><div class="in"><input type="checkbox" id="sAutoUpd" ${s.autoUpdate !== false ? 'checked' : ''}><span style="margin:0 12px 0 8px">Check when the app starts</span><button class="btn" id="sCheck">Check for updates</button></div></div>
+    <p class="note" id="sUpdMsg">You have version ${esc(S.sys.version)}.</p></div>
   <div class="card2"><h3>Reset</h3><p class="note">Restores every setting to its default, including keyboard shortcuts and custom profiles. Projects are not affected.</p><button class="btn danger" id="sReset">Reset all settings</button></div>`;
   const set = async (patch, restart) => { S.settings = await api.settings.set(patch); if (restart) await startWorkers(); };
   el.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => { const r = await api.pickFolder({ title: 'Choose folder' }); if (r) { await set({ [b.dataset.pick]: r[0] }); renderSettings(); } });
@@ -158,12 +159,8 @@ export async function renderSettings() {
     document.addEventListener('keydown', onKey, true);
   });
   $('#sKeysReset').onclick = async () => { await set({ shortcuts: {} }); renderSettings(); };
-  $('#sUpd').onchange = e => set({ updateUrl: e.target.value.trim() });
-  $('#sCheck').onclick = async () => {
-    const m = $('#sUpdMsg'); m.textContent = 'Checking…';
-    const r = await api.checkUpdate(S.settings.updateUrl);
-    m.textContent = !r.ok ? r.message : r.newer ? `Version ${r.latest} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
-  };
+  $('#sAutoUpd').onchange = e => set({ autoUpdate: e.target.checked });
+  $('#sCheck').onclick = () => { $('#sUpdMsg').textContent = 'Checking…'; checkForUpdates(true); };
   $('#sReset').onclick = async () => { if (!await confirmBox('Reset settings?', 'All settings, shortcuts and custom profiles return to defaults. Projects are not affected.', 'Reset', true)) return; S.settings = await api.settings.reset(); document.documentElement.classList.remove('light'); await startWorkers(); renderSettings(); toast('Settings reset'); };
 }
 function gpuLine() {

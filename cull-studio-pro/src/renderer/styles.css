@@ -360,3 +360,9 @@ table.t th { color: var(--dim); font-weight: 500; }
 #vinfo .vbtn { height: 32px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel2, #222329); color: var(--text); cursor: pointer; font: inherit; font-size: 14px; }
 #vinfo .vbtn.k.on, #vinfo .vbtn.k:hover { background: var(--keep); border-color: var(--keep); color: #08140c; }
 #vinfo .vbtn.r.on, #vinfo .vbtn.r:hover { background: var(--rej); border-color: var(--rej); color: #fff; }
+
+/* Update button in the title bar */
+.updbtn { -webkit-app-region: no-drag; align-self: center; margin-right: 14px; height: 38px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--gold); background: var(--gold); color: #101114; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.updbtn:hover { filter: brightness(1.08); }
+.updbtn.busy { background: transparent; color: var(--gold); cursor: default; }
+.updbtn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; }

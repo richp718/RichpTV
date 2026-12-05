@@ -17,5 +17,5 @@ contextBridge.exposeInMainWorld('api', {
   exportCopy: (items, opts) => inv('export:copy', items, opts),
   exportCsv: (file, header, rows) => inv('export:csv', file, header, rows),
   onExportProgress: cb => { ipcRenderer.removeAllListeners('export:progress'); ipcRenderer.on('export:progress', (e, n, t) => cb(n, t)); },
-  checkUpdate: url => inv('update:check', url)
+  update: { check: () => inv('update:check'), download: () => inv('update:download'), install: () => inv('update:install'), status: () => inv('update:status'), onStatus: cb => ipcRenderer.on('update:status', (e, s) => cb(s)) }
 });

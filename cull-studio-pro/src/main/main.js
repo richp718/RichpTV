@@ -7,6 +7,7 @@ const raw = require('./raw');
 const store = require('./store');
 const exporter = require('./exporter');
 const license = require('./license');
+const updater = require('./updater');
 
 // WebGL is needed by the face model even in CPU mode. On PCs without a usable GPU
 // Chromium may fall back to its software renderer; this switch allows that.
@@ -91,6 +92,7 @@ function createWindow() {
   });
   win.loadURL('csp://app/index.html' + (s.theme === 'light' ? '#light' : ''));
   win.once('ready-to-show', () => { win.show(); if (process.env.CSP_MAXIMIZE) win.maximize(); });
+  updater.init(win, st => { if (!win.isDestroyed()) win.webContents.send('update:status', st); });
   win.on('maximize', () => win.webContents.send('win:state', true));
   win.on('unmaximize', () => win.webContents.send('win:state', false));
   // Let the page save before the window goes away (Alt+F4, taskbar close, shutdown)
@@ -164,17 +166,10 @@ function registerIpc() {
   ipcMain.handle('export:xmp', async (e, items, map) => exporter.writeSidecars(items, map, path.join(app.getPath('userData'), 'xmp-backups'), progress('export:progress')));
   ipcMain.handle('export:copy', async (e, items, opts) => exporter.copyItems(items, opts, progress('export:progress')));
   ipcMain.handle('export:csv', async (e, file, header, rows) => exporter.writeCsv(file, header, rows));
-  ipcMain.handle('update:check', async (e, url) => {
-    if (!url) return { ok: false, message: 'No update source is set. Add a releases URL in Settings.' };
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': 'CullStudioPro', accept: 'application/vnd.github+json' } });
-      if (!r.ok) return { ok: false, message: 'Update server answered ' + r.status };
-      const j = await r.json();
-      const latest = String(j.tag_name || j.version || '').replace(/^v/, '');
-      const cmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
-      return { ok: true, current: app.getVersion(), latest, newer: latest ? cmp(latest, app.getVersion()) > 0 : false, url: j.html_url || null };
-    } catch (err) { return { ok: false, message: 'Could not reach the update server: ' + err.message }; }
-  });
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:download', () => updater.download());
+  ipcMain.handle('update:install', () => updater.install());
+  ipcMain.handle('update:status', () => updater.status());
 }
 
 app.whenReady().then(() => {

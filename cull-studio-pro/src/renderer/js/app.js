@@ -6,6 +6,7 @@ import { openLoupe, openCompare, closeViewer, viewerKey, V } from './viewer.js';
 import { renderProjects, renderProfiles, renderSettings, renderHelp, renderExport } from './pages.js';
 import { openProject, newProject, createProject, rescan, analyse, startWorkers } from './project.js';
 import { DEFAULT_KEYS, comboOf } from './keys.js';
+import { initUpdates } from './update.js';
 
 const api = window.api;
 
@@ -109,6 +110,7 @@ async function boot() {
   $('#wMax').onclick = () => api.win.max();
   $('#wClose').onclick = async () => { await save(); api.win.close(); };
   api.win.onBeforeClose(async () => { try { await save(); } finally { api.win.close(); } });
+  initUpdates();
   $$('#tabs button').forEach(b => b.onclick = () => showPage(b.dataset.page));
   $$('#snav button').forEach(b => b.onclick = () => setCat(b.dataset.cat));
   $$('.rtabs button').forEach(b => b.onclick = () => { S.rightTab = b.dataset.rt; renderRight(); });

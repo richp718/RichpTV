@@ -8,7 +8,7 @@ const DEFAULT_SETTINGS = {
   importDir: '', exportDir: '', cacheDir: '', cacheLimitMB: 4096,
   gpu: true, threads: 0, sensitivity: 50, defaultProfile: 'wedding',
   theme: 'dark', autosave: true, autosaveSec: 5, smallFaces: true,
-  updateUrl: '', shortcuts: {}, xmp: { pickLabel: 'green', rejectMode: 'label', rejectLabel: 'red' },
+  autoUpdate: true, shortcuts: {}, xmp: { pickLabel: 'green', rejectMode: 'label', rejectLabel: 'red' },
   customProfiles: [], lastProject: null, mode: 'assisted', preference: 'balanced'
 };
 

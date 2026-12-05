@@ -1,12 +1,24 @@
 name: Cull Studio Pro - Windows installer
 
+# Every push that changes the app builds and tests version 0.9.<run number> (downloadable as a run artifact).
+# Publishing to the release "cull-studio-latest", which installed copies update from, happens only when
+# the owner runs this workflow by hand (Actions -> this workflow -> Run workflow, with "publish" ticked).
 on:
   push:
     paths: [ 'cull-studio-pro/**', '.github/workflows/cull-studio-pro-windows.yml' ]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish this build as the update for installed apps'
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: cull-studio-pro-release
+  cancel-in-progress: false
 
 jobs:
   windows:
@@ -14,6 +26,10 @@ jobs:
     defaults:
       run:
         working-directory: cull-studio-pro
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: cull-studio-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -31,17 +47,38 @@ jobs:
           pip install pillow
 
       - name: Unit tests (on Windows)
-        shell: bash
         run: |
           python test/make-fixtures.py test/sample-images test/fixtures
           FIXTURES=test/fixtures npm test
 
+      - name: Set version
+        run: |
+          V=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").${{ github.run_number }}
+          npm pkg set version=$V
+          echo "VERSION=$V" >> $GITHUB_ENV
+          echo "Building version $V"
+
       - name: Build installer and portable exe
         run: npx electron-builder --win nsis portable --x64 --publish never
 
+      - name: Publish to the release the app updates from
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          cd dist
+          ls -la
+          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe and run it. Installed copies update themselves from here."
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
+          fi
+          # Program files first, latest.yml last, so the app never sees a version whose files are missing.
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber CullStudioPro-Setup.exe CullStudioPro-Setup.exe.blockmap CullStudioPro-Portable.exe
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber latest.yml
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false
+
       - uses: actions/upload-artifact@v4
         with:
-          name: CullStudioPro-Windows
+          name: CullStudioPro-Windows-${{ env.VERSION }}
           path: |
             cull-studio-pro/dist/*.exe
+            cull-studio-pro/dist/latest.yml
           if-no-files-found: error
