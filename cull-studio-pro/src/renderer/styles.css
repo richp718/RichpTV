@@ -366,3 +366,11 @@ table.t th { color: var(--dim); font-weight: 500; }
 .updbtn:hover { filter: brightness(1.08); }
 .updbtn.busy { background: transparent; color: var(--gold); cursor: default; }
 .updbtn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; }
+
+/* Clear ways out of the large view */
+.vtop .backbtn { height: 40px; padding: 0 16px 0 10px; gap: 6px; font-size: 15px; font-weight: 600; border: 1px solid var(--gold); color: var(--gold); background: transparent; display: inline-flex; align-items: center; }
+.vtop .backbtn:hover { background: var(--gold); color: #101114; }
+.vtop .backbtn svg { width: 20px; height: 20px; }
+.vtop .vclose { width: 40px; height: 40px; border-radius: 9px; border: 1px solid var(--line); background: transparent; display: grid; place-items: center; margin-left: 4px; }
+.vtop .vclose:hover { background: var(--rej); border-color: var(--rej); color: #fff; }
+.vtop .vclose svg { width: 20px; height: 20px; }

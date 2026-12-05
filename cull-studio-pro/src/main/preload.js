@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('api', {
-  win: { min: () => inv('win:min'), max: () => inv('win:max'), close: () => inv('win:close'), fullscreen: () => inv('win:fullscreen'), onBeforeClose: cb => ipcRenderer.on('app:before-close', cb), onState: cb => ipcRenderer.on('win:state', (e, m) => cb(m)) },
+  win: { min: () => inv('win:min'), max: () => inv('win:max'), close: () => inv('win:close'), fullscreen: v => inv('win:fullscreen', v), onBeforeClose: cb => ipcRenderer.on('app:before-close', cb), onState: cb => ipcRenderer.on('win:state', (e, m) => cb(m)) },
   pickFolder: opts => inv('dialog:folder', opts),
   saveDialog: opts => inv('dialog:save', opts),
   scan: folders => inv('fs:scan', folders),

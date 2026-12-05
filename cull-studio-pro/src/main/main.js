@@ -124,7 +124,7 @@ function registerIpc() {
   ipcMain.handle('win:min', () => win.minimize());
   ipcMain.handle('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize(), win.isMaximized()));
   ipcMain.handle('win:close', () => { win.forceClose = true; win.close(); });
-  ipcMain.handle('win:fullscreen', () => { win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+  ipcMain.handle('win:fullscreen', (e, v) => { win.setFullScreen(typeof v === 'boolean' ? v : !win.isFullScreen()); return win.isFullScreen(); });
   ipcMain.handle('dialog:folder', async (e, opts = {}) => {
     const r = await dialog.showOpenDialog(win, { title: opts.title || 'Choose folder', defaultPath: opts.defaultPath || undefined, properties: ['openDirectory', 'createDirectory', ...(opts.multi ? ['multiSelections'] : [])] });
     return r.canceled ? null : r.filePaths;

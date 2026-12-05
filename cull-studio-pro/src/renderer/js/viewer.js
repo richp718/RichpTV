@@ -27,7 +27,12 @@ export function openCompare(list) {
   V.groupId = items[0].g || null;
   show();
 }
-export function closeViewer() { V.open = false; $('#viewer').hidden = true; panes = []; $('#vstage').innerHTML = ''; }
+export function closeViewer() {
+  V.open = false; $('#viewer').hidden = true; panes = []; $('#vstage').innerHTML = '';
+  window.api.win.fullscreen(false); // leave window full screen if the viewer put it there (no-op otherwise)
+}
+// Mouse "back" button (the side button on many mice) also leaves the viewer.
+window.addEventListener('mouseup', e => { if (e.button === 3 && V.open) { e.preventDefault(); closeViewer(); } });
 
 function show() {
   $('#viewer').hidden = false;
@@ -37,14 +42,16 @@ function show() {
 function renderTop() {
   const it = V.items[V.pane];
   const z = ZOOMS.map(([v, l]) => `<button data-z="${v}" class="${String(V.zoom) === String(v) ? 'on' : ''}">${l}</button>`).join('');
-  $('#vtop').innerHTML = `<button class="ib" id="vBack" title="Back to grid (Esc)">${icon('back')}</button>
+  $('#vtop').innerHTML = `<button class="btn backbtn" id="vBack" title="Back to all photos (Esc)">${icon('back')}Back to photos</button>
     <div><div class="t">${V.mode === 'compare' ? `Compare ${V.items.length} photos${V.groupId ? ' · ' + (V.items[0].gKind || 'similar') + ' group' : ''}` : esc(displayName(it))}</div>
     <div class="d">${V.mode === 'loupe' ? `${S.cur + 1} of ${S.view.length}` : 'Zoom and pan are synchronised · P / X on the highlighted photo · N for next group'}</div></div>
     <div class="grow"></div><div class="zoom">${z}</div>
     <button class="btn ghost" id="vFull" title="Full screen (F11)">Full screen</button>
     <button class="btn ghost" id="vPeak" title="Shade the in-focus areas (focus map from analysis)">${V.peak ? 'Hide' : 'Show'} focus map</button>
-    ${V.mode === 'loupe' ? `<button class="btn ghost" id="vCmp">${icon('compare')}Compare</button>` : `<button class="btn gold" id="vNext">Next group ${icon('next')}</button>`}`;
+    ${V.mode === 'loupe' ? `<button class="btn ghost" id="vCmp">${icon('compare')}Compare</button>` : `<button class="btn gold" id="vNext">Next group ${icon('next')}</button>`}
+    <button class="ib vclose" id="vClose" title="Close (Esc)">${icon('x')}</button>`;
   $('#vBack').onclick = closeViewer;
+  $('#vClose').onclick = closeViewer;
   $('#vtop').querySelectorAll('[data-z]').forEach(b => b.onclick = () => setZoom(b.dataset.z === 'fit' ? 'fit' : +b.dataset.z));
   $('#vFull').onclick = () => window.api.win.fullscreen().then(() => setTimeout(() => panes.forEach(apply), 300));
   $('#vPeak').onclick = () => { V.peak = !V.peak; panes.forEach(drawPeak); renderTop(); };

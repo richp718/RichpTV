@@ -55,6 +55,21 @@ const ok = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if 
   await w.locator('#cells .row[data-i="3"] [data-star="2"]').click(); s = await st(); ok('list view: star click', s.cur === 3 && s.stars === 2);
   await w.locator('#cells .row[data-i="5"]').dblclick(); await w.waitForTimeout(500);
   s = await st(); ok('list view: double-click opens', (await viewerOpen()) && s.cur === 5);
+  // 7. ways out
+  await w.locator('#vBack').click(); await w.waitForTimeout(300); ok('Back to photos button closes the large view', !(await viewerOpen()));
+  await w.locator('#vGrid').click(); await w.waitForTimeout(300);
+  await w.locator('#cells .card[data-i="3"] .im').dblclick(); await w.waitForTimeout(500);
+  await w.screenshot({ path: path.join(outDir, 'loupe-top.png') });
+  await w.locator('#vClose').click(); await w.waitForTimeout(300); ok('X button closes the large view', !(await viewerOpen()));
+  await w.locator('#cells .card[data-i="3"] .im').dblclick(); await w.waitForTimeout(500);
+  await w.locator('#vFull').click(); await w.waitForTimeout(800);
+  const fsOn = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+  await w.locator('#vBack').click(); await w.waitForTimeout(800);
+  const fsOff = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+  ok('Back also leaves window full screen (was ' + fsOn + ')', !(await viewerOpen()) && !fsOff);
+  await w.keyboard.press('c'); await w.waitForTimeout(600);
+  const cmp = await viewerOpen();
+  await w.locator('#vBack').click(); await w.waitForTimeout(300); ok('Back works from Compare too', cmp && !(await viewerOpen()));
   ok('no page errors', errs.length === 0); if (errs.length) console.log(errs);
   await app.close();
 })().catch(e => { console.error(e); process.exit(1); });
