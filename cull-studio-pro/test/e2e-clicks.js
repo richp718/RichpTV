@@ -83,11 +83,11 @@ const ok = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if 
   const before = await w.evaluate(i => { const it = window.__cull.S.view[i]; return { why: it.reasons.map(r => r.t).join('; '), id: it.id }; }, fi);
   await w.evaluate(i => { const S = window.__cull.S; S.cur = i; }, fi);
   await w.keyboard.press('Enter'); await w.waitForTimeout(700);
-  await w.locator('#vinfo canvas[data-fi="0"]').click(); await w.waitForTimeout(400);
+  await w.locator('#vfaces [data-nfb="0"]').click(); await w.waitForTimeout(400);
   const after = await w.evaluate(id => { const it = window.__cull.S.byId.get(id); return { nf: it.a.faces[0].nf, why: it.reasons.map(r => r.t).join('; ') }; }, before.id);
   await w.screenshot({ path: path.join(outDir, 'notaface.png') });
   ok('clicking a face marks it "not a face" and re-scores (' + before.why + ' -> ' + after.why + ')', after.nf === 1 && before.why !== after.why);
-  await w.locator('#vinfo canvas[data-fi="0"]').click(); await w.waitForTimeout(300);
+  await w.locator('#vfaces [data-nfb="0"]').click(); await w.waitForTimeout(300);
   const back = await w.evaluate(id => { const it = window.__cull.S.byId.get(id); return { nf: it.a.faces[0].nf, why: it.reasons.map(r => r.t).join('; ') }; }, before.id);
   ok('clicking again counts it as a face again', !back.nf && back.why === before.why);
   await w.keyboard.press('Escape');

@@ -1,7 +1,7 @@
 // Projects, AI Profiles, Settings, Help and Export pages.
 import { checkForUpdates } from './update.js';
 import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayName, toast, modal, confirmBox, promptBox, uid, on, emit } from './state.js';
-import { save, rescore, refresh, markDirty, activeProfile } from './actions.js';
+import { save, rescore, refresh, markDirty, activeProfile, logActivity } from './actions.js';
 import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
 import { BUILTIN_PROFILES, WEIGHT_KEYS, allProfiles, getProfile } from './profiles.mjs';
 import { DEFAULT_KEYS, keyLabel, comboOf } from './keys.js';
@@ -112,6 +112,7 @@ export async function renderSettings() {
   </div>
   <div class="card2"><h3>Workspace</h3>
     <div class="field"><span>Theme</span><div class="in"><select id="sTheme"><option value="dark" ${s.theme !== 'light' ? 'selected' : ''}>Dark</option><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Light</option></select></div></div>
+    <div class="field"><span>Accent colour</span><div class="in"><select id="sAccent"><option value="violet" ${(s.accent || 'violet') === 'violet' ? 'selected' : ''}>Purple</option><option value="gold" ${s.accent === 'gold' ? 'selected' : ''}>Gold</option></select></div></div>
     <div class="field"><span>Automatic saving</span><div class="in"><input type="checkbox" id="sAuto" ${s.autosave ? 'checked' : ''}><span>every</span><input type="number" id="sAutoS" min="1" max="120" value="${s.autosaveSec}" style="max-width:90px"><span>seconds after a change</span></div></div>
     <div class="field"><span>Next photo after flagging</span><div class="in"><input type="checkbox" id="sAdv" ${s.advance !== false ? 'checked' : ''}></div></div>
   </div>
@@ -135,6 +136,7 @@ export async function renderSettings() {
   $('#sSens').onchange = async e => { await set({ sensitivity: +e.target.value }); rescore(); refresh(); };
   $('#sProf').onchange = e => set({ defaultProfile: e.target.value });
   $('#sMode').onchange = e => set({ mode: e.target.value });
+  $('#sAccent').onchange = async e => { await set({ accent: e.target.value }); emit('accent'); };
   $('#sTheme').onchange = async e => { await set({ theme: e.target.value }); document.documentElement.classList.toggle('light', e.target.value === 'light'); };
   $('#sAuto').onchange = e => set({ autosave: e.target.checked });
   $('#sAutoS').onchange = e => set({ autosaveSec: Math.max(1, parseInt(e.target.value, 10) || 5) });
@@ -251,6 +253,7 @@ export function renderExport() {
     const out = $('#cOut'); out.innerHTML = '<div class="prog"><i></i></div>';
     api.onExportProgress((n, t) => { out.querySelector('i').style.width = Math.round(n / t * 100) + '%'; });
     const r = await api.exportCopy(list.map(wire), { dest, keepStructure: $('#cTree').checked, writeXmp: $('#cXmp').checked, includeSidecars: $('#cSide').checked, xmpMap: S.settings.xmp });
+    logActivity('export', 'Exported to a folder', `${fmtN(r.copied)} files · ${dest.split(/[\\/]/).pop()}`);
     out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">Copied ${fmtN(r.copied)} files${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors.slice(0, 3).map(e => e.file + ' (' + e.error + ')').join('; '))}` : ''}.</p><button class="btn" id="cShow">Open folder</button>`;
     $('#cShow').onclick = () => api.shell.open(dest);
   };
@@ -279,6 +282,7 @@ export async function runXmp(scope, out) {
   target.innerHTML = '<div class="prog"><i></i></div>';
   api.onExportProgress((n, t) => { const i = target.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; });
   const r = await api.exportXmp(list.map(wire), S.settings.xmp);
+  logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
   target.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing files), ${fmtN(r.skipped)} unchanged${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].file)} (${esc(r.errors[0].error)})` : ''}.</p><p class="note">In Lightroom Classic: select the photos, then Metadata › Read Metadata from Files.</p>${out ? '' : '<div class="acts"><button class="btn gold" id="xmClose">Done</button></div>'}`;
   const c = document.getElementById('xmClose'); c && (c.onclick = () => { $('#modal').hidden = true; });
 }
@@ -313,6 +317,7 @@ export function openExportWindow() {
       const dest = r0[0]; progress();
       const r = await api.exportCopy(list.map(it => ({ ...wire(it), flag: 1 })), { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: S.settings.xmp });
       await api.settings.set({ exportDir: dest });
+      logActivity('export', 'Exported to a folder', `${fmtN(r.copied)} photos · ${dest.split(/[\\/]/).pop()}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.</p><button class="btn" id="eShow">Open the folder</button>`;
       out.querySelector('#eShow').onclick = () => api.shell.open(dest);
     };
@@ -322,6 +327,7 @@ export function openExportWindow() {
       progress();
       const withMaybe = m && m.checked;
       const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && it.flag === 0 && it.maybe ? 1 : effFlag(it) })), S.settings.xmp);
+      logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (Ctrl+A), then Metadata › Read Metadata from Files.</p>`;
     };
     b.querySelector('#eCsv').onclick = () => { close(); emit('page', 'export'); setTimeout(() => { const x = document.getElementById('rGo'); x && x.scrollIntoView({ block: 'center' }); }, 100); };

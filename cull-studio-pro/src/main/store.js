@@ -8,7 +8,7 @@ const DEFAULT_SETTINGS = {
   importDir: '', exportDir: '', cacheDir: '', cacheLimitMB: 4096,
   gpu: true, threads: 0, sensitivity: 50, defaultProfile: 'wedding',
   theme: 'dark', autosave: true, autosaveSec: 5, smallFaces: true,
-  autoUpdate: true, shortcuts: {}, xmp: { pickLabel: 'green', rejectMode: 'label', rejectLabel: 'red' },
+  autoUpdate: true, accent: 'violet', activity: [], stack: true, albumSort: 'opened', albumView: 'grid', shortcuts: {}, xmp: { pickLabel: 'green', rejectMode: 'label', rejectLabel: 'red' },
   customProfiles: [], lastProject: null, mode: 'assisted', preference: 'balanced'
 };
 
@@ -53,7 +53,7 @@ function listProjects() {
       const cover = items.find(i => i.id === p.coverId) || items.find(i => i.flag === 1) || items[0];
       out.push({
         id: p.id, name: p.name, folders: p.folders, created: p.created, updated: p.updated, lastOpened: p.lastOpened,
-        shootDate: p.shootDate || null, status: p.status, total: items.length,
+        shootDate: p.shootDate || null, status: p.status, total: items.length, summary: p.summary || null, analysisMs: p.analysisMs || 0,
         picks: items.filter(i => i.flag === 1).length, rejects: items.filter(i => i.flag === -1).length,
         analysed: items.filter(i => i.a).length, coverId: cover ? cover.id : null, profileId: p.profileId
       });

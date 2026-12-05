@@ -7,15 +7,19 @@ import { renderProjects, renderProfiles, renderSettings, renderHelp, renderExpor
 import { openProject, newProject, createProject, rescan, analyse, startWorkers } from './project.js';
 import { DEFAULT_KEYS, comboOf } from './keys.js';
 import { initUpdates } from './update.js';
+import { renderHome, renderTitleProgress } from './home.js';
 
 const api = window.api;
 
 function showPage(page) {
+  if (page === 'projects') page = 'home'; // albums live on the Home screen
   S.page = page;
   const tab = page === 'export' ? 'cull' : page;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.page === tab));
-  for (const p of ['cull', 'projects', 'profiles', 'settings', 'help', 'export']) $('#pg-' + p).hidden = p !== page;
+  for (const p of ['home', 'cull', 'projects', 'profiles', 'settings', 'help', 'export']) $('#pg-' + p).hidden = p !== page;
   $('.body').classList.toggle('noright', !['cull', 'export'].includes(page));
+  $('.body').classList.toggle('home', page === 'home');
+  if (page === 'home') renderHome();
   if (page === 'projects') renderProjects();
   if (page === 'profiles') renderProfiles();
   if (page === 'settings') renderSettings();
@@ -99,9 +103,12 @@ function setLayout(l) {
   renderGrid(); setCur(S.cur);
 }
 
+export function applyAccent() { document.documentElement.classList.toggle('violet', (S.settings.accent || 'violet') === 'violet'); }
+on('accent', applyAccent);
 async function boot() {
   S.settings = await api.settings.get();
   S.sys = await api.sysInfo();
+  applyAccent();
   document.documentElement.classList.toggle('light', S.settings.theme === 'light');
   S.mode = S.settings.mode;
   initView();
@@ -145,8 +152,11 @@ async function boot() {
   api.win.onState(max => { $('#wMax').innerHTML = max ? '<svg viewBox="0 0 24 24"><rect x="7" y="4" width="13" height="13" rx="1"/><path d="M4 8v12h12"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>'; });
   renderHw(); renderStatus(); renderSide(); renderRight(); renderGrid();
   startWorkers();
-  if (S.settings.lastProject) { const ok = await openProject(S.settings.lastProject).catch(() => false); if (!ok) showPage('cull'); }
-  else showPage('cull');
+  // Start on Home; the last album is opened in the background so its progress shows and culling resumes.
+  if (S.settings.lastProject) await openProject(S.settings.lastProject).catch(() => false);
+  showPage('home');
+  renderTitleProgress();
+  $('#tProg').onclick = () => showPage('cull');
   setInterval(() => { if (S.dirty && S.settings.autosave) save(); }, 30000);
   window.__cull = { S, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
 }

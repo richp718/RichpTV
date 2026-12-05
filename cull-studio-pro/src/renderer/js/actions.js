@@ -33,6 +33,7 @@ export async function save(force = false) {
   const caps = S.items.filter(i => i.meta && i.meta.timeSource === 'exif').map(i => i.capture);
   p.shootDate = caps.length ? Math.min(...caps) : null;
   const items = S.items.map(it => { const o = {}; for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k]; return o; });
+  p.summary = albumSummary();
   await api.projects.save(p.id, JSON.stringify({ ...p, items }));
   if (S.embDirty) {
     clearTimeout(embT);
@@ -41,6 +42,24 @@ export async function save(force = false) {
   }
   S.dirty = false;
   emit('dirty');
+}
+
+// Counts shown on the Home screen. "Selected" = your picks plus AI keeps you have not overruled.
+export function albumSummary() {
+  const it = S.items;
+  return {
+    total: it.length, analysed: it.filter(i => i.a || i.err).length,
+    selected: it.filter(i => i.flag === 1 || (i.flag === 0 && i.rec === 'keep' && !i.maybe)).length,
+    maybe: it.filter(i => i.flag === 0 && i.maybe).length,
+    rejected: it.filter(i => i.flag === -1 || (i.flag === 0 && i.rec === 'reject')).length,
+    stacks: new Set(it.filter(i => i.g).map(i => i.g)).size
+  };
+}
+// Recent activity on the Home screen (kept in settings, newest first, 40 entries).
+export async function logActivity(kind, title, detail) {
+  const list = [{ kind, title, detail, at: Date.now(), project: S.project ? S.project.name : '' }, ...(S.settings.activity || [])].slice(0, 40);
+  S.settings = await api.settings.set({ activity: list });
+  emit('activity');
 }
 
 // ---------- scoring ----------

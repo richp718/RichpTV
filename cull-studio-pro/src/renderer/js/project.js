@@ -1,6 +1,6 @@
 // Projects (create, open, rescan, rename, delete) and the background analysis pool.
 import { S, emit, toast, uid, hashId, basename, dirname, promptBox, confirmBox } from './state.js';
-import { save, rescore, refresh, markDirty, computeView } from './actions.js';
+import { save, rescore, refresh, markDirty, computeView, logActivity } from './actions.js';
 
 const api = window.api;
 const RAW = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
@@ -124,7 +124,7 @@ function finishRun(cancelled) {
   rescore();
   refresh();
   markDirty(true); save();
-  if (!wasCancel) toast(`Analysis finished: ${S.run.done} photos`);
+  if (!wasCancel) { toast(`Analysis finished: ${S.run.done} photos`); if (S.run.done) logActivity('cull', 'AI culling complete', `${S.run.done} photos · ${S.project.name}`); }
 }
 export const queueSize = () => queue.length;
 
@@ -188,6 +188,7 @@ export async function createProject(dirs, name) {
   const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.mode, preference: S.settings.preference, target: 0, status: 'new', analysisMs: 0 };
   await api.projects.save(p.id, JSON.stringify({ ...p, items: [] }));
   await openProject(p.id, true);
+  logActivity('new', 'Album created', name);
 }
 
 export async function openProject(id, scanNow) {

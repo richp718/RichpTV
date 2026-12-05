@@ -12,16 +12,17 @@
   <header class="titlebar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-aperture"/></svg>
-      <div><div class="bname">Cull Studio <span>Pro</span></div><div class="bsub">Photo Culling &amp; Selection</div></div>
+      <div><div class="bname">Cull Studio <span>Pro</span></div><div class="bsub">Culling • Selection • Export</div></div>
     </div>
     <nav class="tabs" id="tabs">
-      <button data-page="cull" class="on"><svg><use href="#i-binoc"/></svg>Cull</button>
-      <button data-page="projects"><svg><use href="#i-folder"/></svg>Projects</button>
+      <button data-page="home" class="on"><svg><use href="#i-home"/></svg>Home</button>
+      <button data-page="cull"><svg><use href="#i-binoc"/></svg>Cull</button>
       <button data-page="profiles"><svg><use href="#i-profile"/></svg>AI Profiles</button>
       <button data-page="settings"><svg><use href="#i-gear"/></svg>Settings</button>
       <button data-page="help"><svg><use href="#i-help"/></svg>Help</button>
     </nav>
     <div class="drag"></div>
+    <button class="tprog" id="tProg" hidden></button>
     <button class="updbtn" id="updBtn" hidden></button>
     <div class="winctl">
       <button id="wMin" aria-label="Minimise"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -90,6 +91,7 @@
         <div class="empty" id="empty" hidden></div>
       </section>
       <section class="page" id="pg-projects" hidden></section>
+      <section class="page" id="pg-home" hidden></section>
       <section class="page" id="pg-profiles" hidden></section>
       <section class="page" id="pg-settings" hidden></section>
       <section class="page" id="pg-help" hidden></section>
@@ -117,7 +119,23 @@
 
 <svg width="0" height="0" style="position:absolute">
   <defs>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset=".5" stop-color="#FFCA35"/><stop offset="1" stop-color="#C98E0B"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--logo1)"/><stop offset=".5" style="stop-color:var(--logo2)"/><stop offset="1" style="stop-color:var(--logo3)"/></linearGradient>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></symbol>
+    <radialGradient id="lg-glass" cx=".42" cy=".38" r=".7"><stop offset="0" stop-color="#2a3b8f"/><stop offset=".35" stop-color="#1b1446"/><stop offset=".7" stop-color="#0b0a1a"/><stop offset="1" stop-color="#050509"/></radialGradient>
+    <linearGradient id="lg-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3d4a"/><stop offset=".5" stop-color="#111218"/><stop offset="1" stop-color="#2a2c36"/></linearGradient>
+    <linearGradient id="lg-flare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--logo1)" stop-opacity=".9"/><stop offset="1" style="stop-color:var(--logo3)" stop-opacity="0"/></linearGradient>
+    <symbol id="i-lens" viewBox="0 0 400 400">
+      <circle cx="200" cy="200" r="196" fill="url(#lg-ring)"/>
+      <circle cx="200" cy="200" r="178" fill="#0c0d12" stroke="#2d2f3a" stroke-width="3"/>
+            <circle cx="200" cy="200" r="160" fill="none" stroke="#1f2029" stroke-width="10" stroke-dasharray="2 6"/>
+      <circle cx="200" cy="200" r="140" fill="url(#lg-glass)" stroke="#262836" stroke-width="4"/>
+      <circle cx="200" cy="200" r="112" fill="none" style="stroke:var(--logo2)" stroke-opacity=".35" stroke-width="2"/>
+      <circle cx="200" cy="200" r="78" fill="none" stroke="#3b82f6" stroke-opacity=".35" stroke-width="2"/>
+      <circle cx="200" cy="200" r="46" fill="#05050a" style="stroke:var(--logo1)" stroke-opacity=".5" stroke-width="2"/>
+      <ellipse cx="150" cy="140" rx="70" ry="38" transform="rotate(-35 150 140)" fill="url(#lg-flare)" opacity=".55"/>
+      <ellipse cx="262" cy="268" rx="34" ry="14" transform="rotate(-35 262 268)" fill="#60a5fa" opacity=".25"/>
+      <circle cx="176" cy="176" r="9" fill="#fff" opacity=".55"/>
+    </symbol>
     <symbol id="i-aperture" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="url(#gold)"/><circle cx="32" cy="32" r="24" fill="#16171a"/><g fill="url(#gold)"><path d="M32 9l9 14H23z" transform="rotate(0 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(60 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(120 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(180 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(240 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(300 32 32)"/></g><circle cx="32" cy="32" r="7" fill="#16171a"/></symbol>
     <symbol id="i-binoc" viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="4"/><circle cx="17.5" cy="15.5" r="4"/><path d="M10.5 15h3M4 12l2-7h3v6M20 12l-2-7h-3v6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M3 10h18"/></symbol>

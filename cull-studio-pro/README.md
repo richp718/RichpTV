@@ -3,13 +3,13 @@
 A desktop photo-culling app for Windows (it also runs on macOS and Linux). Everything runs on
 your own computer: there is no cloud service, no account and no subscription API.
 
-![Cull Studio Pro](docs/screenshots/02-grid.png)
+![Cull Studio Pro](docs/screenshots/00-home.png)
 
 Version 0.9.0. The previous browser version is kept in `legacy/cull-v1-browser.html`.
 
 ## Install (Windows)
 
-**From the installer:** run `CullStudioPro-Setup-0.9.0.exe` (built by the GitHub Actions workflow *Cull Studio Pro - Windows installer*; download it from the run's Artifacts). There is also `CullStudioPro-Portable-0.9.0.exe`, which runs without installing. It is not code-signed yet, so
+**From the installer:** run `CullStudioPro-Setup.exe` (built by the GitHub Actions workflow *Cull Studio Pro - Windows installer*; download it from the run's Artifacts while signed in to GitHub). There is also `CullStudioPro-Portable.exe`, which runs without installing. It is not code-signed yet, so
 Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**.
 The installer lets you pick the folder, then adds desktop and Start-menu shortcuts.
 Uninstalling keeps your projects and settings.
@@ -30,6 +30,22 @@ Data locations:
 
 - Projects and settings: `%APPDATA%\Cull Studio Pro\`.
 - Thumbnail cache: the folder chosen in Settings. The default is inside the same folder.
+
+**Updates:** the installed version checks the `cull-studio-latest` GitHub release 8 seconds after start
+and every 4 hours (turn it off in Settings → Updates). When a newer build is there, the title bar
+shows **Update**: click it to download, then **Restart to update**. The portable exe cannot update
+itself; it shows a link to the download instead. A release is published only when someone runs the
+workflow by hand with *publish* ticked.
+
+## Home screen
+
+- Feature cards: AI Culling (new album), Lightroom Export, AI Profiles.
+- Albums: grid or list, search, sort (last opened, date added, shoot date, name, size), and a ⋯
+  menu (open, rename, show folder, delete album data). Each album shows whether it is Culled.
+- Right column: a next-step assistant, Quick Actions (Cull, Review, Compare, Export), Progress of
+  the current album (selected, maybe, rejected, duplicate stacks, culling time) and Recent Activity.
+- Title bar: "X / Y Photos" with a progress ring for the current album. Purple or gold accent in
+  Settings.
 
 ## What it does
 
@@ -185,8 +201,9 @@ not been measured**.
   against a real closed-eye photo here.
 - **No face recognition.** "Important people" (for example the couple) are not identified.
   Larger, central faces count for more.
-- **No update server.** The update check looks for GitHub releases at the address set in
-  Settings, so it does nothing until one exists.
+- **Updates need a published release.** Until the workflow has been run with *publish*, the
+  update check finds nothing. The workflow lives on the feature branch, so the *Run workflow* button
+  appears on GitHub only once it is merged to the default branch.
 - **Licensing is a stub.** The editions (Trial 100 photos, Standard, Professional) are
   modelled in `src/main/license.js`, but there is no payment and no key validation; the build
   runs as "Development". A real store needs server-side licence signing.

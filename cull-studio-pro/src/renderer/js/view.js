@@ -177,7 +177,7 @@ export function renderSide() {
     const cover = S.byId.get(p.coverId) || S.items.find(i => i.flag === 1 && i.a) || S.items.find(i => i.a);
     pc.innerHTML = `<div class="cov" style="${cover ? `background-image:url('${thumbUrl(cover)}')` : ''}">${cover ? '' : icon('folder')}</div><div><b title="${esc(p.name)}">${esc(p.name)}</b><span>${fmtN(S.items.length)} photos</span></div>`;
   }
-  pc.onclick = () => emit('page', 'projects');
+  pc.onclick = () => emit('page', 'home');
   for (const b of $$('#snav button')) {
     const c = b.dataset.cat;
     b.classList.toggle('on', S.page === 'cull' && S.cat === c || S.page === 'export' && c === 'export');
