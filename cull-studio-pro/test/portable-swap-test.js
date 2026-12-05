@@ -15,6 +15,7 @@ if (process.platform !== 'win32') { console.log('skip  swap test (Windows only)'
   // Hold the target open with exclusive sharing (like a running exe) for 3 s
   const { spawn } = require('child_process');
   const locker = spawn('powershell', ['-NoProfile', '-Command', `$f=[System.IO.File]::Open('${dst.replace(/'/g, "''")}','Open','Read','None'); Start-Sleep -Seconds 4; $f.Close()`], { stdio: 'ignore' });
+  const lockerDone = new Promise(r => locker.on('exit', r));
   // wait until PowerShell really holds the file (opening it ourselves fails with EBUSY then)
   let locked = false;
   for (let i = 0; i < 300 && !locked; i++) { try { fs.closeSync(fs.openSync(dst, 'r+')); await new Promise(r => setTimeout(r, 100)); } catch { locked = true; } }
@@ -23,7 +24,7 @@ if (process.platform !== 'win32') { console.log('skip  swap test (Windows only)'
   const t0 = Date.now();
   const code = await swapLater(src, dst, { run: false, wait: true });
   const waited = Date.now() - t0;
-  await new Promise(r => locker.on('exit', r));
+  await lockerDone;
   ok(`swap exit code 0 (got ${code})`, code === 0);
   ok(`waited for the lock (${waited} ms)`, waited > 800);
   ok('target replaced', fs.readFileSync(dst, 'utf8') === 'new');
