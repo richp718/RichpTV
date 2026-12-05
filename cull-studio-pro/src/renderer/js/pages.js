@@ -1,0 +1,289 @@
+// Projects, AI Profiles, Settings, Help and Export pages.
+import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayName, toast, modal, confirmBox, promptBox, uid, on, emit } from './state.js';
+import { save, rescore, refresh, markDirty, activeProfile } from './actions.js';
+import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
+import { BUILTIN_PROFILES, WEIGHT_KEYS, allProfiles, getProfile } from './profiles.mjs';
+import { DEFAULT_KEYS, keyLabel, comboOf } from './keys.js';
+
+const api = window.api;
+
+// ---------- Projects ----------
+export async function renderProjects() {
+  const el = $('#pg-projects');
+  el.innerHTML = '<h1 class="ph1">Projects</h1><p class="lead">Loading…</p>';
+  const list = await api.projects.list();
+  const statusTxt = p => p.broken ? 'Unreadable' : p.status === 'complete' ? 'Analysed' : p.status === 'analysing' || p.status === 'paused' ? `In progress ${p.analysed}/${p.total}` : 'New';
+  el.innerHTML = `<h1 class="ph1">Projects</h1><p class="lead">Each project remembers its photos, analysis, flags and ratings. Projects save automatically; reopening one resumes where you left off.</p>
+  <div class="pgrid"><div class="proj new" id="pNew" tabindex="0"><div>${icon('plus')}<h3 style="color:var(--ink);margin-top:8px">New project</h3><p>Choose a shoot folder</p></div></div>
+  ${list.map(p => `<div class="proj ${S.project && S.project.id === p.id ? 'cur' : ''}">
+    <div class="cv" style="${p.coverId ? `background-image:url('csp://cache/${p.id}/thumb/${p.coverId}.jpg')` : ''}"><span class="st">${esc(statusTxt(p))}</span></div>
+    <div class="bd"><h3>${esc(p.name)}</h3><div class="dt">${p.shootDate ? 'Shot ' + fmtDate(p.shootDate) : 'Shoot date unknown'} · opened ${p.lastOpened ? new Date(p.lastOpened).toLocaleDateString() : '—'}</div>
+      <div class="nums"><div><b>${fmtN(p.total)}</b>photos</div><div><b style="color:var(--keep)">${fmtN(p.picks)}</b>selected</div><div><b style="color:var(--rej)">${fmtN(p.rejects)}</b>rejected</div></div></div>
+    <div class="acts"><button class="btn gold" data-open="${p.id}" ${p.broken ? 'disabled' : ''}>${S.project && S.project.id === p.id ? 'Continue' : 'Open'}</button><button class="btn" data-ren="${p.id}" data-name="${esc(p.name)}" ${p.broken ? 'disabled' : ''}>${icon('edit')}Rename</button><button class="btn danger" data-del="${p.id}" data-name="${esc(p.name)}">${icon('trash')}Delete</button></div></div>`).join('')}</div>`;
+  $('#pNew').onclick = newProject;
+  el.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (await openProject(b.dataset.open)) emit('page', 'cull'); });
+  el.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => renameProject(b.dataset.ren, b.dataset.name));
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteProject(b.dataset.del, b.dataset.name));
+}
+on('projects', () => { if (S.page === 'projects') renderProjects(); });
+
+// ---------- AI Profiles ----------
+let editId = null;
+export function renderProfiles() {
+  const el = $('#pg-profiles');
+  const profs = allProfiles(S.settings.customProfiles);
+  if (!editId || !profs.some(p => p.id === editId)) editId = S.project ? S.project.profileId : S.settings.defaultProfile;
+  const base = getProfile(editId, S.settings.customProfiles);
+  if (!S.profileDraft || S.profileDraft.id !== base.id) S.profileDraft = JSON.parse(JSON.stringify(base));
+  const d = S.profileDraft;
+  const live = S.project && S.project.profileId === d.id;
+  const wsum = Object.values(d.weights).reduce((a, b) => a + b, 0) || 1;
+  el.innerHTML = `<h1 class="ph1">AI Profiles</h1><p class="lead">A profile decides what matters when photos are scored. Changes to the profile used by the open project re-score it instantly; save them to keep them.</p>
+  <div class="plist">${profs.map(p => `<button data-p="${p.id}" class="${p.id === d.id ? 'on' : ''}">${esc(p.name)}${p.builtin ? '' : ' ·  custom'}</button>`).join('')}</div>
+  <div class="card2"><h3>${esc(d.name)}</h3><p class="note">${esc(d.note || '')}${d.builtin ? ' Built-in profiles cannot be overwritten; save your changes as a new profile.' : ''}</p>
+    <div style="margin-top:12px">${WEIGHT_KEYS.map(([k, l]) => `<div class="wrow"><span>${l}</span><input type="range" min="0" max="50" value="${d.weights[k] || 0}" data-w="${k}"><b>${Math.round((d.weights[k] || 0) / wsum * 100)}%</b></div>`).join('')}</div></div>
+  <div class="card2"><h3>Grouping and subjects</h3>
+    <div class="field"><span>Use faces and eyes<small>Off for architecture and products</small></span><div class="in"><input type="checkbox" id="pf-faces" ${d.useFaces ? 'checked' : ''}></div></div>
+    <div class="field"><span>Exposure brackets<small>Group bracketed frames and keep them whole</small></span><div class="in"><input type="checkbox" id="pf-br" ${d.bracket ? 'checked' : ''}></div></div>
+    <div class="field"><span>Burst gap<small>Max seconds between frames of a burst</small></span><div class="in"><input type="range" id="pf-gap" min="0.2" max="6" step="0.1" value="${d.burstGap}"><b id="pf-gapv">${d.burstGap}s</b></div></div>
+    <div class="field"><span>Similar-shot window<small>Max seconds apart for "similar" grouping</small></span><div class="in"><input type="range" id="pf-win" min="5" max="900" step="5" value="${d.simWindow}"><b id="pf-winv">${d.simWindow}s</b></div></div>
+    <div class="field"><span>Similarity needed<small>Higher groups only near-identical frames</small></span><div class="in"><input type="range" id="pf-sim" min="0.7" max="0.98" step="0.01" value="${d.simThreshold}"><b id="pf-simv">${d.simThreshold}</b></div></div>
+    <div class="field"><span>Photos kept per group<small>Relative to the selection preference</small></span><div class="in"><select id="pf-gb"><option value="-1" ${d.groupBias === -1 ? 'selected' : ''}>Fewer</option><option value="0" ${!d.groupBias ? 'selected' : ''}>Normal</option><option value="1" ${d.groupBias === 1 ? 'selected' : ''}>More variety</option></select></div></div>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    ${S.project ? `<button class="btn gold" id="pfUse" ${live ? 'disabled' : ''}>${live ? 'In use for this project' : 'Use for current project'}</button>` : ''}
+    ${d.builtin ? '' : '<button class="btn gold" id="pfSave">Save changes</button>'}
+    <button class="btn" id="pfSaveAs">Save as new profile</button>
+    <button class="btn" id="pfDefault">${S.settings.defaultProfile === d.id ? 'Default for new projects' : 'Make default for new projects'}</button>
+    <button class="btn" id="pfReset">Discard changes</button>
+    ${d.builtin ? '' : '<button class="btn danger" id="pfDel">Delete profile</button>'}
+  </div>`;
+  el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { editId = b.dataset.p; S.profileDraft = null; renderProfiles(); });
+  const changed = () => { if (live) { rescore(); refresh(); } };
+  el.querySelectorAll('[data-w]').forEach(r => r.oninput = () => { d.weights[r.dataset.w] = +r.value; const s = Object.values(d.weights).reduce((a, b) => a + b, 0) || 1; el.querySelectorAll('[data-w]').forEach(x => { x.nextElementSibling.textContent = Math.round(d.weights[x.dataset.w] / s * 100) + '%'; }); });
+  el.querySelectorAll('[data-w]').forEach(r => r.onchange = changed);
+  $('#pf-faces').onchange = e => { d.useFaces = e.target.checked; changed(); };
+  $('#pf-br').onchange = e => { d.bracket = e.target.checked; changed(); };
+  const rng = (id, key, fmt) => { $(id).oninput = e => { d[key] = +e.target.value; $(id + 'v').textContent = fmt(d[key]); }; $(id).onchange = changed; };
+  rng('#pf-gap', 'burstGap', v => v + 's'); rng('#pf-win', 'simWindow', v => v + 's'); rng('#pf-sim', 'simThreshold', v => v.toFixed(2));
+  $('#pf-gb').onchange = e => { d.groupBias = +e.target.value; changed(); };
+  const persist = async list => { S.settings = await api.settings.set({ customProfiles: list }); };
+  const u = $('#pfUse'); u && (u.onclick = () => { S.project.profileId = d.id; markDirty(); rescore(); refresh(); renderProfiles(); toast('Profile applied: ' + d.name); });
+  const sv = $('#pfSave'); sv && (sv.onclick = async () => { await persist(S.settings.customProfiles.map(p => (p.id === d.id ? JSON.parse(JSON.stringify(d)) : p))); toast('Profile saved'); renderProfiles(); });
+  $('#pfSaveAs').onclick = async () => {
+    const name = await promptBox('Save profile', 'Name for the new profile', d.builtin ? d.name + ' (custom)' : d.name + ' copy');
+    if (!name) return;
+    const np = { ...JSON.parse(JSON.stringify(d)), id: 'c-' + uid(), name, builtin: false };
+    await persist([...S.settings.customProfiles, np]);
+    editId = np.id; S.profileDraft = null; renderProfiles(); toast('Saved "' + name + '"');
+  };
+  $('#pfDefault').onclick = async () => { S.settings = await api.settings.set({ defaultProfile: d.id }); renderProfiles(); };
+  $('#pfReset').onclick = () => { S.profileDraft = null; renderProfiles(); changed(); };
+  const del = $('#pfDel'); del && (del.onclick = async () => {
+    if (!await confirmBox('Delete profile?', `"${d.name}" will be removed. Projects using it switch to Weddings.`, 'Delete', true)) return;
+    await persist(S.settings.customProfiles.filter(p => p.id !== d.id));
+    if (S.project && S.project.profileId === d.id) { S.project.profileId = 'wedding'; markDirty(); rescore(); refresh(); }
+    editId = null; S.profileDraft = null; renderProfiles();
+  });
+}
+
+// ---------- Settings ----------
+let listening = null;
+export async function renderSettings() {
+  const el = $('#pg-settings'), s = S.settings;
+  const size = await api.cache.size();
+  const keys = { ...DEFAULT_KEYS, ...s.shortcuts };
+  const NAMES = { pick: 'Pick', reject: 'Reject', unflag: 'Unflag', star0: 'Clear rating', star1: '1 star', star2: '2 stars', star3: '3 stars', star4: '4 stars', star5: '5 stars', prev: 'Previous', next: 'Next', up: 'Row up', down: 'Row down', loupe: 'Full-screen preview', zoom: 'Zoom', compare: 'Compare', grid: 'Grid / list', accept: 'Accept AI recommendation', red: 'Red label', yellow: 'Yellow label', green: 'Green label', blue: 'Blue label', purple: 'Purple label', undo: 'Undo', redo: 'Redo', save: 'Save project', nextGroup: 'Next group (compare)', fullscreen: 'Window full screen (viewer)', escape: 'Close' };
+  el.innerHTML = `<h1 class="ph1">Settings</h1><p class="lead">Stored on this computer.</p>
+  <div class="card2"><h3>Folders and cache</h3>
+    <div class="field"><span>Default import folder</span><div class="in"><input type="text" id="sImp" value="${esc(s.importDir)}" placeholder="Not set"><button class="btn" data-pick="importDir">Choose…</button></div></div>
+    <div class="field"><span>Default export folder</span><div class="in"><input type="text" id="sExp" value="${esc(s.exportDir)}" placeholder="Not set"><button class="btn" data-pick="exportDir">Choose…</button></div></div>
+    <div class="field"><span>Cache location<small>Thumbnails and large previews</small></span><div class="in"><input type="text" id="sCache" value="${esc(s.cacheDir)}"><button class="btn" data-pick="cacheDir">Choose…</button></div></div>
+    <div class="field"><span>Cache size</span><div class="in"><b>${fmtBytes(size)}</b><button class="btn" id="sClear">Clear cache</button><span class="note">Thumbnails are rebuilt by re-analysis when needed.</span></div></div>
+  </div>
+  <div class="card2"><h3>Processing</h3>
+    <div class="field"><span>GPU acceleration<small>Face model on the graphics card (WebGL)</small></span><div class="in"><input type="checkbox" id="sGpu" ${s.gpu ? 'checked' : ''}><span class="note">${esc(gpuLine())}</span></div></div>
+    <div class="field"><span>Analysis threads<small>0 = automatic (${Math.max(1, Math.min(4, (S.sys.cpus || 4) - 1))} on this PC)</small></span><div class="in"><input type="number" id="sThr" min="0" max="${S.sys.cpus || 16}" value="${s.threads}"></div></div>
+    <div class="field"><span>Small-face search<small>Extra passes to find faces in group photos (slower)</small></span><div class="in"><input type="checkbox" id="sSmall" ${s.smallFaces ? 'checked' : ''}></div></div>
+    <div class="field"><span>AI sensitivity<small>Higher flags closed eyes and softness sooner</small></span><div class="in"><input type="range" id="sSens" min="0" max="100" value="${s.sensitivity}"><b id="sSensV">${s.sensitivity}</b></div></div>
+    <div class="field"><span>Default photography profile</span><div class="in"><select id="sProf">${allProfiles(s.customProfiles).map(p => `<option value="${p.id}" ${p.id === s.defaultProfile ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></div>
+    <div class="field"><span>Default culling mode</span><div class="in"><select id="sMode"><option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>AI Automatic</option><option value="assisted" ${s.mode === 'assisted' ? 'selected' : ''}>AI Assisted</option><option value="manual" ${s.mode === 'manual' ? 'selected' : ''}>Manual</option></select></div></div>
+  </div>
+  <div class="card2"><h3>Workspace</h3>
+    <div class="field"><span>Theme</span><div class="in"><select id="sTheme"><option value="dark" ${s.theme !== 'light' ? 'selected' : ''}>Dark</option><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Light</option></select></div></div>
+    <div class="field"><span>Automatic saving</span><div class="in"><input type="checkbox" id="sAuto" ${s.autosave ? 'checked' : ''}><span>every</span><input type="number" id="sAutoS" min="1" max="120" value="${s.autosaveSec}" style="max-width:90px"><span>seconds after a change</span></div></div>
+    <div class="field"><span>Next photo after flagging</span><div class="in"><input type="checkbox" id="sAdv" ${s.advance !== false ? 'checked' : ''}></div></div>
+  </div>
+  <div class="card2"><h3>Keyboard shortcuts</h3><p class="note">Click a key, then press the new key. Esc cancels.</p>
+    <div class="keys" style="margin-top:10px">${Object.keys(NAMES).map(a => `<div class="k"><span>${NAMES[a]}</span><button data-k="${a}">${esc(keyLabel(keys[a]))}</button></div>`).join('')}</div>
+    <div style="margin-top:12px"><button class="btn" id="sKeysReset">Restore default keys</button></div></div>
+  <div class="card2"><h3>Updates</h3>
+    <div class="field"><span>Update source<small>A GitHub "latest release" API URL</small></span><div class="in"><input type="url" id="sUpd" value="${esc(s.updateUrl)}" placeholder="https://api.github.com/repos/OWNER/REPO/releases/latest"><button class="btn" id="sCheck">Check for updates</button></div></div>
+    <p class="note" id="sUpdMsg">Version ${esc(S.sys.version)}. No update server exists yet; set one here when releases are published.</p></div>
+  <div class="card2"><h3>Reset</h3><p class="note">Restores every setting to its default, including keyboard shortcuts and custom profiles. Projects are not affected.</p><button class="btn danger" id="sReset">Reset all settings</button></div>`;
+  const set = async (patch, restart) => { S.settings = await api.settings.set(patch); if (restart) await startWorkers(); };
+  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => { const r = await api.pickFolder({ title: 'Choose folder' }); if (r) { await set({ [b.dataset.pick]: r[0] }); renderSettings(); } });
+  $('#sImp').onchange = e => set({ importDir: e.target.value.trim() });
+  $('#sExp').onchange = e => set({ exportDir: e.target.value.trim() });
+  $('#sCache').onchange = e => set({ cacheDir: e.target.value.trim() });
+  $('#sClear').onclick = async () => { if (!await confirmBox('Clear cache?', 'Thumbnails for every project will be deleted. Analysis results are kept; thumbnails come back when photos are re-analysed.', 'Clear cache', true)) return; await api.cache.clear(); toast('Cache cleared'); renderSettings(); };
+  $('#sGpu').onchange = e => set({ gpu: e.target.checked }, true);
+  $('#sThr').onchange = e => set({ threads: Math.max(0, parseInt(e.target.value, 10) || 0) }, true);
+  $('#sSmall').onchange = e => set({ smallFaces: e.target.checked }, true);
+  $('#sSens').oninput = e => { $('#sSensV').textContent = e.target.value; };
+  $('#sSens').onchange = async e => { await set({ sensitivity: +e.target.value }); rescore(); refresh(); };
+  $('#sProf').onchange = e => set({ defaultProfile: e.target.value });
+  $('#sMode').onchange = e => set({ mode: e.target.value });
+  $('#sTheme').onchange = async e => { await set({ theme: e.target.value }); document.documentElement.classList.toggle('light', e.target.value === 'light'); };
+  $('#sAuto').onchange = e => set({ autosave: e.target.checked });
+  $('#sAutoS').onchange = e => set({ autosaveSec: Math.max(1, parseInt(e.target.value, 10) || 5) });
+  $('#sAdv').onchange = e => set({ advance: e.target.checked });
+  el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    if (listening) listening.classList.remove('listening');
+    listening = b; b.classList.add('listening'); b.textContent = 'Press a key…';
+    const onKey = async ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      document.removeEventListener('keydown', onKey, true);
+      b.classList.remove('listening'); listening = null;
+      if (ev.key === 'Escape') return renderSettings();
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(ev.key)) return renderSettings();
+      const combo = comboOf(ev);
+      const cur = { ...DEFAULT_KEYS, ...S.settings.shortcuts };
+      const clash = Object.keys(cur).find(k => k !== b.dataset.k && cur[k] === combo);
+      if (clash) toast(`${keyLabel(combo)} was used by "${NAMES[clash]}"; that action is now unassigned`);
+      const sc = { ...S.settings.shortcuts, [b.dataset.k]: combo };
+      if (clash) sc[clash] = '';
+      await set({ shortcuts: sc }); renderSettings();
+    };
+    document.addEventListener('keydown', onKey, true);
+  });
+  $('#sKeysReset').onclick = async () => { await set({ shortcuts: {} }); renderSettings(); };
+  $('#sUpd').onchange = e => set({ updateUrl: e.target.value.trim() });
+  $('#sCheck').onclick = async () => {
+    const m = $('#sUpdMsg'); m.textContent = 'Checking…';
+    const r = await api.checkUpdate(S.settings.updateUrl);
+    m.textContent = !r.ok ? r.message : r.newer ? `Version ${r.latest} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
+  };
+  $('#sReset').onclick = async () => { if (!await confirmBox('Reset settings?', 'All settings, shortcuts and custom profiles return to defaults. Projects are not affected.', 'Reset', true)) return; S.settings = await api.settings.reset(); document.documentElement.classList.remove('light'); await startWorkers(); renderSettings(); toast('Settings reset'); };
+}
+function gpuLine() {
+  const m = S.ml;
+  if (m.backend === 'GPU') return 'In use: ' + (m.renderer || 'WebGL');
+  if (m.backend === 'CPU') return /swiftshader|software|llvmpipe/i.test(m.renderer) ? 'No hardware GPU available to WebGL on this PC; running on CPU' : 'Running on CPU';
+  return m.backend === 'failed' ? 'Face model failed to load: ' + (m.error || '') : 'Starting…';
+}
+
+// ---------- Help ----------
+export function renderHelp() {
+  const el = $('#pg-help');
+  const keys = { ...DEFAULT_KEYS, ...S.settings.shortcuts };
+  const L = a => `<kbd>${esc(keyLabel(keys[a]))}</kbd>`;
+  el.innerHTML = `<h1 class="ph1">Help</h1><p class="lead">Cull Studio Pro ${esc(S.sys.version)} · ${esc(S.sys.license.name)} · Electron ${esc(S.sys.electron)}</p>
+  <div class="card2"><h3>Fast culling</h3><table class="t">
+    <tr><td>${L('pick')} ${L('reject')} ${L('unflag')}</td><td>Pick, reject, clear the flag (applies to every selected photo)</td></tr>
+    <tr><td>${L('star1')}–${L('star5')}, ${L('star0')}</td><td>Star rating, clear rating</td></tr>
+    <tr><td>${L('red')} ${L('yellow')} ${L('green')} ${L('blue')} ${L('purple')}</td><td>Colour labels</td></tr>
+    <tr><td>${L('prev')} ${L('next')} ${L('up')} ${L('down')}</td><td>Move between photos</td></tr>
+    <tr><td>${L('loupe')}</td><td>Full-screen preview; click or ${L('zoom')} to zoom (Fit, 50%, 100%, 200%), drag to pan, wheel to zoom</td></tr>
+    <tr><td>${L('compare')}</td><td>Compare the selection (Ctrl+click several) or the current photo's similar group; ${L('nextGroup')} jumps to the next group</td></tr>
+    <tr><td>${L('accept')}</td><td>Accept the AI recommendation for the selected photos (AI Assisted mode)</td></tr>
+    <tr><td>${L('grid')}</td><td>Switch grid / list</td></tr>
+    <tr><td>${L('undo')} ${L('redo')} ${L('save')}</td><td>Undo, redo, save now</td></tr></table></div>
+  <div class="card2"><h3>What is machine learning and what is not</h3><table class="t">
+    <tr><th>Signal</th><th>How it is measured</th></tr>
+    <tr><td>Faces, eyes, blinks, smiles</td><td>MediaPipe Face Landmarker (Google, Apache-2.0): a neural network that finds faces and 478 landmarks and estimates eye-blink and smile blendshapes. Runs locally on the GPU through WebGL, or on the CPU.</td></tr>
+    <tr><td>Similar photos</td><td>MobileNet-V3 image embedder (MediaPipe, Apache-2.0) gives each photo a visual fingerprint; similarity plus capture time forms bursts and groups. A 64-bit difference hash catches exact duplicates.</td></tr>
+    <tr><td>Focus and eye sharpness</td><td>Classic image processing: Laplacian contrast measured per region, and on full-resolution face and eye crops. Compared with the rest of the shoot, so a shallow depth of field is not penalised when the subject is sharp.</td></tr>
+    <tr><td>Motion blur</td><td>Heuristic: strongly one-directional gradients in the sharpest regions together with low sharpness.</td></tr>
+    <tr><td>Exposure</td><td>Histogram analysis with exceptions for silhouettes, high-key and low-key scenes; faces too dark or too bright are flagged.</td></tr>
+    <tr><td>Composition</td><td>Basic rule: main subject near a third or the centre, faces not cut by the frame edge.</td></tr>
+    <tr><td>Score and recommendation</td><td>A weighted sum of the signals above using the active profile, then group rules and your selection preference. Confidence shows how clear-cut a call is; it is not a calibrated probability.</td></tr></table></div>
+  <div class="card2"><h3>Files and Lightroom</h3><p>RAW files are previewed and analysed from the JPEG the camera embedded in them (shown as "embedded preview" in the photo panel). When a RAW has a matching camera JPEG, the pair is treated as one photo. TIFFs are decoded fully.</p>
+    <p>Export to Lightroom writes an XMP sidecar (DSC_0001.xmp) beside each RAW with the star rating and a colour label. An existing sidecar is merged: only Rating and Label change, and a backup copy is kept in the app's data folder. In Lightroom Classic, select the photos and choose Metadata › Read Metadata from Files, or import the folder fresh. Lightroom reads sidecars for RAW files only; for JPEG-only photos the sidecar is still written (Bridge, Capture One and others read it).</p>
+    <p>Originals are only ever read. Copy exports never overwrite: a clash gets a numbered name.</p></div>
+  <div class="card2"><h3>System</h3><table class="t">
+    <tr><td>Processor</td><td>${esc(S.sys.cpuModel || '')} (${S.sys.cpus} threads), ${S.sys.memGB} GB memory</td></tr>
+    <tr><td>Face model</td><td>${esc(gpuLine())}</td></tr>
+    <tr><td>Platform</td><td>${esc(S.sys.platform)} ${esc(S.sys.arch)}</td></tr>
+    <tr><td>Data folder</td><td style="word-break:break-all">${esc(S.sys.userData)}</td></tr>
+    <tr><td>Licence</td><td>${esc(S.sys.license.name)}. Licence activation is not built yet.</td></tr></table></div>`;
+}
+
+// ---------- Export ----------
+const SCOPES = {
+  flagged: ['Every photo with a flag, rating or label', it => it.flag || it.stars || it.label],
+  picks: ['Picks only', it => it.flag === 1],
+  rejects: ['Rejects only', it => it.flag === -1],
+  keep: ['Everything not rejected', it => it.flag !== -1],
+  stars3: ['Rated 3 stars or more', it => it.stars >= 3],
+  all: ['All photos', () => true],
+  selection: ['Current selection', it => S.sel.size ? S.sel.has(it.id) : false]
+};
+const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: it.flag, stars: it.stars, label: it.label });
+function scopeOpts(sel) { return Object.entries(SCOPES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v[0]} (${fmtN(S.items.filter(v[1]).length)})</option>`).join(''); }
+const LBL = ['red', 'yellow', 'green', 'blue', 'purple'];
+export function renderExport() {
+  const el = $('#pg-export');
+  if (!S.project) { el.innerHTML = '<h1 class="ph1">Export</h1><p class="lead">Open a project first.</p>'; return; }
+  const x = S.settings.xmp;
+  el.innerHTML = `<h1 class="ph1">Export</h1><p class="lead">Your original photos are never modified, moved or deleted. Sidecars are small separate .xmp files; copies go to a folder you choose.</p>
+  <div class="card2"><h3>Lightroom Classic (XMP sidecars)</h3><p class="note">Writes star ratings and colour labels into .xmp files beside the RAWs. Existing sidecars are merged, keeping Lightroom edits and keywords.</p>
+    <div class="field"><span>Photos</span><div class="in"><div class="dd"><select id="xScope">${scopeOpts('flagged')}</select></div></div></div>
+    <div class="field"><span>Picks get label</span><div class="in"><div class="dd"><select id="xPick"><option value="">No label</option>${LBL.map(l => `<option ${x.pickLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div><span class="note">A label you set yourself always wins.</span></div></div>
+    <div class="field"><span>Rejects are written as</span><div class="in"><div class="dd"><select id="xRej"><option value="label" ${x.rejectMode === 'label' ? 'selected' : ''}>Colour label</option><option value="rating" ${x.rejectMode === 'rating' ? 'selected' : ''}>Rating −1 (Bridge "Reject")</option><option value="none" ${x.rejectMode === 'none' ? 'selected' : ''}>Nothing</option></select></div><div class="dd"><select id="xRejL">${LBL.map(l => `<option ${x.rejectLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
+    <button class="btn gold" id="xGo">${icon('tag')}Write XMP sidecars</button><div id="xOut"></div></div>
+  <div class="card2"><h3>Copy photos to a folder</h3><p class="note">RAW and JPEG pairs are copied together. Existing sidecars come along; new ones can be written into the copies only.</p>
+    <div class="field"><span>Photos</span><div class="in"><div class="dd"><select id="cScope">${scopeOpts('picks')}</select></div></div></div>
+    <div class="field"><span>Destination</span><div class="in"><input type="text" id="cDest" value="${esc(S.settings.exportDir)}" placeholder="Choose a folder"><button class="btn" id="cPick">Choose…</button></div></div>
+    <div class="field"><span>Options</span><div class="in" style="flex-direction:column;align-items:flex-start;gap:6px">
+      <label><input type="checkbox" id="cTree"> Keep the folder structure</label>
+      <label><input type="checkbox" id="cXmp" checked> Write rating / label sidecars into the copies</label>
+      <label><input type="checkbox" id="cSide" checked> Bring existing sidecars along</label></div></div>
+    <button class="btn gold" id="cGo">${icon('export')}Copy photos</button><div id="cOut"></div></div>
+  <div class="card2"><h3>CSV report</h3><p class="note">One row per photo: files, capture data, decision, rating, label, score, confidence, issues and reasons.</p>
+    <button class="btn" id="rGo">Save CSV report…</button><div id="rOut"></div></div>`;
+  const saveMap = () => api.settings.set({ xmp: { pickLabel: $('#xPick').value || null, rejectMode: $('#xRej').value, rejectLabel: $('#xRejL').value } }).then(s => { S.settings = s; });
+  ['#xPick', '#xRej', '#xRejL'].forEach(id => $(id).onchange = saveMap);
+  $('#xGo').onclick = async () => { await saveMap(); runXmp($('#xScope').value, $('#xOut')); };
+  $('#cPick').onclick = async () => { const r = await api.pickFolder({ title: 'Copy photos to…', defaultPath: S.settings.exportDir || undefined }); if (r) $('#cDest').value = r[0]; };
+  $('#cGo').onclick = async () => {
+    const dest = $('#cDest').value.trim(); if (!dest) return toast('Choose a destination folder');
+    if (S.project.folders.some(f => dest === f || dest.startsWith(f + '\\') || dest.startsWith(f + '/'))) return toast('Pick a destination outside the shoot folder');
+    const list = S.items.filter(SCOPES[$('#cScope').value][1]);
+    if (!list.length) return toast('No photos in that selection');
+    const out = $('#cOut'); out.innerHTML = '<div class="prog"><i></i></div>';
+    api.onExportProgress((n, t) => { out.querySelector('i').style.width = Math.round(n / t * 100) + '%'; });
+    const r = await api.exportCopy(list.map(wire), { dest, keepStructure: $('#cTree').checked, writeXmp: $('#cXmp').checked, includeSidecars: $('#cSide').checked, xmpMap: S.settings.xmp });
+    out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">Copied ${fmtN(r.copied)} files${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors.slice(0, 3).map(e => e.file + ' (' + e.error + ')').join('; '))}` : ''}.</p><button class="btn" id="cShow">Open folder</button>`;
+    $('#cShow').onclick = () => api.shell.open(dest);
+  };
+  $('#rGo').onclick = async () => {
+    const file = await api.saveDialog({ title: 'Save CSV report', defaultPath: (S.settings.exportDir ? S.settings.exportDir + '/' : '') + S.project.name.replace(/[\\/:*?"<>|]/g, '_') + ' report.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (!file) return;
+    const H = ['File', 'Other files', 'Folder', 'Captured', 'Camera', 'Lens', 'ISO', 'Aperture', 'Shutter', 'Focal length', 'Decision', 'Decided by', 'Stars', 'Label', 'AI recommendation', 'Score', 'Confidence', 'Group', 'Group rank', 'Faces', 'Issues', 'Reasons', 'Analysed from'];
+    const rows = S.items.map(it => {
+      const m = it.meta || {}, iss = it.issues || {};
+      return [it.files[0].path.split(/[\\/]/).pop(), it.files.slice(1).map(f => f.path.split(/[\\/]/).pop()).join(' '), it.files[0].path.replace(/[\\/][^\\/]*$/, ''), fmtTime(it.capture), m.camera, m.lens, m.iso, m.f, m.shutter ? fmtShutter(m.shutter) : '', m.focal,
+        it.flag === 1 ? 'Pick' : it.flag === -1 ? 'Reject' : '', it.flag ? (it.flagSource === 'ai' ? 'AI' : 'Photographer') : '', it.stars || '', it.label || '', it.rec || '', it.score ?? '', it.conf ?? '', it.g || '', it.gRank || '',
+        it.a && it.a.faces ? it.a.faces.length : '', Object.keys(iss).filter(k => iss[k] === true).join(' '), (it.reasons || []).map(r => r.t).join('; '), it.err ? 'Error: ' + it.err : it.a ? it.a.src : 'Not analysed'];
+    });
+    const r = await api.exportCsv(file, H, rows);
+    $('#rOut').innerHTML = `<p class="ok-t">Saved ${fmtN(r.rows)} rows.</p>`;
+  };
+}
+export async function runXmp(scope, out) {
+  const list = S.items.filter(SCOPES[scope][1]);
+  if (!list.length) return toast('No photos to write');
+  const jpegOnly = list.filter(it => !/\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i.test(it.files[0].path)).length;
+  const ok = await confirmBox('Write XMP sidecars?', `${fmtN(list.length)} photos (${SCOPES[scope][0].toLowerCase()}). A .xmp file is written or updated beside each one; the photos themselves are not changed.${jpegOnly ? ` ${jpegOnly} are JPEG/TIFF only: Lightroom does not read sidecars for those.` : ''}`, 'Write sidecars');
+  if (!ok) return;
+  const target = out || document.createElement('div');
+  if (!out) modal('<h3>Writing sidecars…</h3><div id="xm"></div>', b => b.querySelector('#xm').appendChild(target));
+  target.innerHTML = '<div class="prog"><i></i></div>';
+  api.onExportProgress((n, t) => { const i = target.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; });
+  const r = await api.exportXmp(list.map(wire), S.settings.xmp);
+  target.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing files), ${fmtN(r.skipped)} unchanged${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].file)} (${esc(r.errors[0].error)})` : ''}.</p><p class="note">In Lightroom Classic: select the photos, then Metadata › Read Metadata from Files.</p>${out ? '' : '<div class="acts"><button class="btn gold" id="xmClose">Done</button></div>'}`;
+  const c = document.getElementById('xmClose'); c && (c.onclick = () => { $('#modal').hidden = true; });
+}
+on('xmp', scope => runXmp(scope));
+export { activeProfile, BUILTIN_PROFILES, save, displayName };

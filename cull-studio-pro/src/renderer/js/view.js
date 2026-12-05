@@ -1,0 +1,314 @@
+// Workspace rendering: status strip, sidebar, virtual grid / list, right panel.
+import { S, $, $$, esc, icon, fmtN, pct, fmtDur, fmtTime, fmtShutter, fmtBytes, thumbUrl, previewUrl, displayName, on, emit, toast } from './state.js';
+import { current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save } from './actions.js';
+import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
+import { allProfiles } from './profiles.mjs';
+import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
+
+const GAP = 14, FOOT = 58, LIST_H = 58, HEAD_H = 34;
+const LABEL_COL = { red: '#ef4444', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6', purple: '#a855f7' };
+const MODES = {
+  auto: { name: 'AI Automatic', sub: 'Flags the strongest photos for you', ic: 'bolt' },
+  assisted: { name: 'AI Assisted', sub: 'Recommends; you approve', ic: 'assist' },
+  manual: { name: 'Manual', sub: 'No recommendations, fast keys', ic: 'hand' }
+};
+export const modeOf = () => (S.project ? S.project.mode : S.settings.mode);
+const showRec = () => modeOf() !== 'manual';
+
+// ---------- virtual grid ----------
+const els = new Map(); // view index -> element
+let idx = new Map();    // item id -> view index
+let raf = 0;
+function geom() {
+  const wrap = $('#gridwrap');
+  const W = Math.max(200, wrap.clientWidth - 44);
+  if (S.layout === 'list') return { cols: 1, cw: W, ch: LIST_H, rowH: LIST_H, top: HEAD_H };
+  const cols = Math.max(1, Math.floor((W + GAP) / (S.size + GAP)));
+  const cw = (W - GAP * (cols - 1)) / cols;
+  const ch = Math.round(cw * 0.7) + FOOT;
+  return { cols, cw, ch, rowH: ch + GAP, top: 6 };
+}
+export const gridCols = () => geom().cols;
+
+function starHtml(n) { let s = ''; for (let i = 1; i <= 5; i++) s += `<i class="${i <= n ? 'on' : ''}">★</i>`; return s; }
+function tagsHtml(it) {
+  const t = [];
+  if (it.err) t.push(`<span class="t-err">${it.missing ? 'Missing' : 'Unreadable'}</span>`);
+  if (it.issues) {
+    if (it.issues.blurry || it.issues.motion) t.push(`<span class="t-blur">${it.issues.motion && !it.issues.blurry ? 'Motion?' : 'Blurry'}</span>`);
+    if (it.issues.closed) t.push('<span class="t-eye">Eyes closed</span>');
+    else if (it.issues.half) t.push('<span class="t-eye">Blink</span>');
+    if (it.issues.over || it.issues.under) t.push(`<span class="t-exp">${it.issues.over ? 'Overexposed' : 'Underexposed'}</span>`);
+  }
+  if (it.g) t.push(`<span class="t-grp" title="${esc(it.gKind)} group">${it.gKind === 'bracket' ? 'Bracket' : it.gKind === 'burst' ? 'Burst' : it.gKind === 'duplicate' ? 'Duplicate' : 'Similar'} ${it.gRank}/${it.gSize}</span>`);
+  return t.join('');
+}
+function cardHtml(it, i) {
+  const url = thumbUrl(it);
+  const flag = it.flag === 1 ? `<span class="badge b-flag k ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Picked automatically' : 'Picked'}">${icon('check')}</span>`
+    : it.flag === -1 ? `<span class="badge b-flag r ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Rejected automatically' : 'Rejected'}">${icon('x')}</span>` : '';
+  const rec = showRec() && it.rec ? `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>` : '';
+  const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
+  const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
+  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}</div>
+  <div class="ft"><div class="stars">${starHtml(it.stars)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
+}
+function rowHtml(it) {
+  const url = thumbUrl(it);
+  const dec = it.flag === 1 ? '<span class="pill k">Pick</span>' : it.flag === -1 ? '<span class="pill r">Reject</span>' : '<span class="pill n">—</span>';
+  const rec = showRec() && it.rec ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">${it.rec}</span>` : '';
+  return `<div class="th" style="${url ? `background-image:url('${url}')` : ''}"></div><div class="c">${esc(displayName(it))}</div><div class="c">${fmtTime(it.capture)}</div>
+    <div class="c">${esc(it.meta && it.meta.camera || '—')}</div><div class="num">${showRec() && it.score != null ? it.score : '—'}</div><div style="color:var(--gold)">${'★'.repeat(it.stars) || '<span style="color:var(--dim)">—</span>'}</div><div>${dec}</div><div>${rec}</div><div class="c" style="font-size:13px;color:var(--dim)">${tagsHtml(it).replace(/<[^>]+>/g, ' ').trim() || (it.reasons && it.reasons[0] ? esc(it.reasons[0].t) : '')}</div>`;
+}
+function place(el, i, g) {
+  const r = Math.floor(i / g.cols), c = i % g.cols;
+  el.style.cssText = S.layout === 'list'
+    ? `top:${g.top + r * g.rowH}px;height:${g.ch}px`
+    : `left:${c * (g.cw + GAP)}px;top:${g.top + r * g.rowH}px;width:${g.cw}px;height:${g.ch}px`;
+}
+function paint(el, i) {
+  const it = S.view[i];
+  el.dataset.i = i;
+  if (S.layout === 'list') { el.className = 'row' + (i === S.cur ? ' cur' : ''); el.innerHTML = rowHtml(it); }
+  else { el.className = 'card' + (i === S.cur ? ' cur' : '') + (S.sel.has(it.id) ? ' sel' : '') + (it.flag === -1 ? ' rj' : ''); el.innerHTML = cardHtml(it, i); }
+}
+function drawGrid(full) {
+  const wrap = $('#gridwrap'), cells = $('#cells');
+  const g = geom();
+  const rows = Math.ceil(S.view.length / g.cols);
+  $('#spacer').style.height = (g.top + rows * g.rowH + 20) + 'px';
+  if (full) { cells.innerHTML = S.layout === 'list' ? `<div class="row hd" style="top:0;height:${HEAD_H}px"><span></span><span>Name</span><span>Captured</span><span>Camera</span><span class="num">Score</span><span>Rating</span><span>Decision</span><span>AI</span><span>Notes</span></div>` : ''; els.clear(); }
+  const r0 = Math.max(0, Math.floor((wrap.scrollTop - g.top) / g.rowH) - 2);
+  const r1 = Math.min(rows, Math.ceil((wrap.scrollTop + wrap.clientHeight) / g.rowH) + 2);
+  const lo = r0 * g.cols, hi = Math.min(S.view.length, r1 * g.cols);
+  for (const [i, el] of els) if (i < lo || i >= hi) { el.remove(); els.delete(i); }
+  for (let i = lo; i < hi; i++) {
+    let el = els.get(i);
+    if (!el) { el = document.createElement('div'); paint(el, i); cells.appendChild(el); els.set(i, el); }
+    place(el, i, g);
+  }
+}
+function repaintIds(ids) {
+  for (const id of ids) { const i = idx.get(id); const el = i != null && els.get(i); if (el) paint(el, i); }
+}
+export function renderGrid() {
+  idx = new Map(S.view.map((it, i) => [it.id, i]));
+  $('#cells').classList.toggle('list', S.layout === 'list');
+  drawGrid(true);
+  const has = S.view.length > 0;
+  $('#empty').hidden = has;
+  if (!has) {
+    $('#empty').innerHTML = !S.project
+      ? `<div><svg class="logo" style="width:96px;height:96px"><use href="#i-aperture"/></svg><h2>Start a culling project</h2><p>Point Cull Studio Pro at a shoot folder. JPEG, TIFF and RAW files (NEF, CR2, CR3, ARW, RAF, DNG, RW2, ORF, PEF) are analysed on this computer; nothing is uploaded and originals are never changed.</p><div class="acts"><button class="btn gold" id="eNew">${icon('plus')}New project</button><button class="btn" id="eOpen">${icon('folder')}Open a project</button></div></div>`
+      : S.items.length ? `<div><h2>Nothing here</h2><p>No photos match this view. Try another category, filter or search.</p><div class="acts"><button class="btn" id="eAll">Show all photos</button></div></div>`
+        : `<div><h2>No photos found</h2><p>This project's folders contain no supported photos yet.</p></div>`;
+    const n = $('#eNew'); n && (n.onclick = newProject);
+    const o = $('#eOpen'); o && (o.onclick = () => emit('page', 'projects'));
+    const a = $('#eAll'); a && (a.onclick = () => { S.cat = 'all'; S.filter = 'all'; S.search = ''; S.chip = null; $('#filter').value = 'all'; $('#search').value = ''; refresh(); });
+  }
+}
+export function setCur(i, opts = {}) {
+  if (!S.view.length) return;
+  i = Math.max(0, Math.min(S.view.length - 1, i));
+  const old = S.cur; S.cur = i;
+  if (!opts.keepSel) S.sel.clear();
+  const o = els.get(old); o && paint(o, old);
+  const n = els.get(i); n && paint(n, i);
+  if (opts.keepSel) for (const [k, el] of els) paint(el, k);
+  if (opts.scroll !== false) scrollTo(i);
+  emit('cur');
+}
+function scrollTo(i) {
+  const wrap = $('#gridwrap'), g = geom();
+  const top = g.top + Math.floor(i / g.cols) * g.rowH;
+  if (top < wrap.scrollTop + (S.layout === 'list' ? HEAD_H : 0)) wrap.scrollTop = top - (S.layout === 'list' ? HEAD_H : 8);
+  else if (top + g.ch > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = top + g.ch - wrap.clientHeight + 10;
+  drawGrid(false);
+}
+
+// ---------- status strip ----------
+function statHtml(label, ic, value, color) { return `<div class="stat"><small>${ic ? icon(ic) : ''}${label}</small><b style="color:${color || 'inherit'}">${value}</b></div>`; }
+export function renderStatus() {
+  const el = $('#status');
+  if (!S.project) { el.innerHTML = `<div class="big"><div><h2>No project open</h2><p>Create a project from a shoot folder to begin.</p></div></div><button class="btn gold" id="sNew">${icon('plus')}New project</button>`; $('#sNew').onclick = newProject; return; }
+  const st = projectStats(S.items), r = S.run;
+  let head;
+  if (r.active) {
+    const p = r.total ? Math.round(r.done / r.total * 100) : 0;
+    const eta = r.rate > 0 ? fmtDur((r.total - r.done) / r.rate * 1000) : 'estimating';
+    head = `<div class="big"><div class="ok run" style="--p:${p}%">${icon(r.paused ? 'pause' : 'sparkle')}</div><div><h2>${r.paused ? 'Analysis paused' : 'Analysing photos'} · ${p}%</h2><p>${fmtN(r.done)} of ${fmtN(r.total)}${r.rate ? ` · ${r.rate.toFixed(1)} photos/s · about ${eta} left` : ''}</p></div>
+      <button class="btn" id="sPause">${icon(r.paused ? 'play' : 'pause')}${r.paused ? 'Resume' : 'Pause'}</button><button class="btn ghost" id="sCancel">${icon('stop')}Stop</button></div>`;
+  } else {
+    const left = S.items.filter(i => !i.a && !i.err && !i.missing).length;
+    const t = S.project.lastRun ? fmtDur(S.project.analysisMs || S.project.lastRun.ms) : null;
+    head = left
+      ? `<div class="big"><div class="ok run" style="--p:${pct(st.analysed, st.total)}%">${icon('pause')}</div><div><h2>Analysis not finished</h2><p>${fmtN(st.analysed)} of ${fmtN(st.total)} photos analysed</p></div><button class="btn gold" id="sResume">${icon('play')}Resume analysis</button></div>`
+      : `<div class="big"><div class="ok">${icon('check')}</div><div><h2>${modeOf() === 'manual' ? 'Analysis Complete' : 'AI Culling Complete'}</h2><p>${fmtN(st.analysed)} photos analysed${t ? ' in ' + t : ''}${st.failed ? ` · ${st.failed} unreadable` : ''}</p></div></div>`;
+  }
+  const keepN = modeOf() === 'manual' ? st.picks : st.aiKeep, rejN = modeOf() === 'manual' ? st.rejects : st.aiReject;
+  el.innerHTML = head
+    + statHtml(modeOf() === 'manual' ? 'Picks' : 'Best Photos', '', `${icon('check')}${fmtN(keepN)}`, '')
+    + statHtml('Rejected', '', `<span style="color:var(--rej);display:flex">${icon('x')}</span>${fmtN(rejN)}`)
+    + statHtml('Duplicates', 'copy', `${icon('copy')}${fmtN(st.groups)}`)
+    + statHtml('Blurry', '', `<span style="color:var(--blur);display:flex">${icon('focus')}</span>${fmtN(st.blurry)}`)
+    + `<button class="btn outline" id="sReview">Review Results</button>`;
+  $('#status .stat b svg') && ($('#status .stat b svg').style.color = 'var(--keep)');
+  const b = id => el.querySelector(id);
+  b('#sPause') && (b('#sPause').onclick = () => (S.run.paused ? resumeRun() : pauseRun()));
+  b('#sCancel') && (b('#sCancel').onclick = cancelRun);
+  b('#sResume') && (b('#sResume').onclick = resumeRun);
+  b('#sReview').onclick = () => emit('cat', 'review');
+}
+
+// ---------- sidebar ----------
+export function renderSide() {
+  const p = S.project, pc = $('#pcard');
+  if (!p) { pc.innerHTML = `<div class="cov">${icon('folder')}</div><div><b>No project</b><span>Create or open one</span></div>`; }
+  else {
+    const cover = S.byId.get(p.coverId) || S.items.find(i => i.flag === 1 && i.a) || S.items.find(i => i.a);
+    pc.innerHTML = `<div class="cov" style="${cover ? `background-image:url('${thumbUrl(cover)}')` : ''}">${cover ? '' : icon('folder')}</div><div><b title="${esc(p.name)}">${esc(p.name)}</b><span>${fmtN(S.items.length)} photos</span></div>`;
+  }
+  pc.onclick = () => emit('page', 'projects');
+  for (const b of $$('#snav button')) {
+    const c = b.dataset.cat;
+    b.classList.toggle('on', S.page === 'cull' && S.cat === c || S.page === 'export' && c === 'export');
+    const t = catTest[c];
+    b.querySelector('b').textContent = p && c !== 'all' && c !== 'export' ? fmtN(S.items.filter(t).length) : '';
+  }
+}
+export function renderHw() {
+  const m = S.ml;
+  const gpuName = (m.renderer || '').replace(/^ANGLE \(|\)$/g, '').replace(/, (Direct3D|D3D)\S*.*$/, '').replace(/\s+\(0x[0-9a-f]+\)/gi, '');
+  let txt;
+  if (m.backend === 'starting') txt = 'Loading face model…';
+  else if (m.backend === 'GPU') txt = `GPU acceleration: ${esc(gpuName || 'WebGL')}`;
+  else if (m.backend === 'CPU') txt = /swiftshader|software|llvmpipe/i.test(m.renderer) ? 'CPU (no GPU acceleration available)' : `CPU${S.settings.gpu ? ' (GPU unavailable)' : ' (GPU off in Settings)'}`;
+  else txt = 'Face model unavailable: focus and exposure only';
+  $('#hwText').innerHTML = `${txt}<br>${m.threads || 0} analysis threads · Photos stay on your computer`;
+  $('#hw svg').style.color = m.backend === 'failed' ? 'var(--warn)' : 'var(--keep)';
+}
+
+// ---------- right panel ----------
+let modesOpen = false;
+export function renderRight() {
+  $$('.rtabs button').forEach(b => b.classList.toggle('on', b.dataset.rt === S.rightTab));
+  $('#rProject').hidden = S.rightTab !== 'project';
+  $('#rPhoto').hidden = S.rightTab !== 'photo';
+  if (S.rightTab === 'project') renderProjectPanel(); else renderPhotoPanel();
+}
+function renderProjectPanel() {
+  const el = $('#rProject');
+  if (!S.project) { el.innerHTML = '<h4>Project Summary</h4><p class="note">Open or create a project to see real statistics from your photos.</p>'; return; }
+  const st = projectStats(S.items), p = S.project, prof = activeProfile();
+  const done = st.analysed === st.total && !S.run.active;
+  const row = (l, v) => `${done ? icon('check') : `<span></span>`}<span>${l}</span><b class="${st.analysed ? '' : 'na'}">${st.analysed ? fmtN(v) : '—'}</b>`;
+  const m = MODES[p.mode] || MODES.assisted;
+  el.innerHTML = `<h4>Project Summary</h4>
+  <div class="kv"><span>Total Photos</span><b>${fmtN(st.total)}</b>
+    <span class="g">Selected (Keep)</span><b class="g">${fmtN(st.picks)} (${pct(st.picks, st.total)}%)</b>
+    <span>Rejected</span><b>${fmtN(st.rejects)} (${pct(st.rejects, st.total)}%)</b>
+    <span>Unreviewed</span><b>${fmtN(st.unreviewed)}</b>
+    <span>Analysed</span><b>${fmtN(st.analysed)}${st.failed ? ` · ${st.failed} failed` : ''}</b>
+    <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
+  <h4>AI Analysis</h4>
+  <div class="ana">${row('Faces Detected', st.faces)}${row('Closed Eyes', st.closed)}${row('Blurred Photos', st.blurry)}${row('Duplicates (Groups)', st.groups)}${row('Similar Shots (Bursts)', st.bursts)}${row('Exposure Problems', st.exposure)}</div>
+  <h4>Culling Mode</h4>
+  <button class="mode" id="modeBtn">${icon(m.ic)}<div><b>${m.name}</b><small>${m.sub}</small></div>${icon('chev', 'chev')}</button>
+  ${modesOpen ? `<div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}">${icon(v.ic)}<div><b>${v.name}</b><small>${v.sub}</small></div></button>`).join('')}</div>` : ''}
+  <div class="prefs">${Object.entries(PREFS).map(([k, v]) => `<button data-pref="${k}" class="${p.preference === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+  <div class="target"><span>Target keeps</span><input type="number" min="0" step="10" id="target" value="${p.target || ''}" placeholder="None"><span class="note">optional</span></div>
+  ${S.scoreInfo && S.scoreInfo.targetNote ? `<p class="note">${esc(S.scoreInfo.targetNote)}</p>` : ''}
+  <div class="target"><span>Profile</span><div class="dd" style="flex:1"><select id="profSel" style="width:100%;height:40px;font-size:15px">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
+  <div class="exportbar"><button class="btn gold" id="xmpBtn"><span class="tagic">${icon('tag')}</span>Export to Lightroom</button><button class="btn gold caret" id="xmpCaret" aria-label="Export options">${icon('chev')}</button></div>
+  <button class="btn wide" id="expSel">${icon('export')}Export Selected</button>
+  <p class="note" style="margin-top:10px">Lightroom export writes XMP sidecars (rating and colour label) next to RAW files. Originals are never modified.</p>`;
+  $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
+  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { p.preference = b.dataset.pref; markDirty(); rescore(); refresh(); });
+  $('#target').onchange = e => { p.target = Math.max(0, parseInt(e.target.value, 10) || 0); markDirty(); rescore(); refresh(); };
+  $('#profSel').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); rescore(); refresh(); toast('Profile: ' + e.target.selectedOptions[0].textContent); };
+  $('#xmpBtn').onclick = () => emit('xmp', 'flagged');
+  $('#xmpCaret').onclick = () => emit('page', 'export');
+  $('#expSel').onclick = () => emit('page', 'export');
+}
+function setMode(mode) {
+  const p = S.project; modesOpen = false;
+  p.mode = mode; markDirty();
+  rescore(); // automatic mode applies its flags here
+  refresh();
+  toast(mode === 'auto' ? 'AI Automatic: recommendations applied as flags (your own flags are kept)' : mode === 'assisted' ? 'AI Assisted: recommendations shown, press A to accept' : 'Manual: recommendations hidden');
+}
+
+const imgCache = new Map();
+export function loadImg(url) {
+  if (imgCache.has(url)) return imgCache.get(url);
+  const pr = new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+  imgCache.set(url, pr);
+  if (imgCache.size > 8) imgCache.delete(imgCache.keys().next().value);
+  pr.catch(() => imgCache.delete(url));
+  return pr;
+}
+export function drawFace(cv, im, f, pad = 0.35) {
+  const W = im.naturalWidth, H = im.naturalHeight;
+  const bw = (f.b[2] - f.b[0]) * W, bh = (f.b[3] - f.b[1]) * H, s = Math.max(bw, bh) * (1 + pad);
+  const cx = (f.b[0] + f.b[2]) / 2 * W, cy = (f.b[1] + f.b[3]) / 2 * H;
+  const dpr = window.devicePixelRatio || 1, size = cv.clientWidth * dpr || 172;
+  cv.width = size; cv.height = size;
+  const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
+  x.drawImage(im, cx - s / 2, cy - s / 2, s, s, 0, 0, size, size);
+}
+function meter(label, v, note) { return `<div class="meter"><span>${label}</span><span class="bar"><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i></span><b>${note ?? Math.round(v * 100)}</b></div>`; }
+export function renderPhotoPanel() {
+  const el = $('#rPhoto'), it = current();
+  if (!it) { el.innerHTML = '<p class="note">Select a photo.</p>'; return; }
+  const a = it.a, m = it.meta || {}, c = it._comps || {};
+  const srcLine = !a ? (it.err ? `<span class="bad-t">${esc(it.err)}</span>` : 'Not analysed yet')
+    : a.src === 'embedded-preview' ? `Analysed from the camera's embedded JPEG preview (${a.w}×${a.h}), not decoded RAW data`
+      : /\.(jpe?g)$/i.test(it.primary) && it.files.length > 1 ? `Analysed from the paired camera JPEG (${a.w}×${a.h})` : `Analysed from the full image (${a.w}×${a.h})`;
+  const recBox = showRec() && it.rec ? `<div class="recbox ${it.rec === 'keep' ? 'k' : 'r'}"><h5><span>${it.rec === 'keep' ? 'Recommended: Keep' : 'Recommended: Reject'}</span><span>${it.score}</span></h5>
+    <div class="note" title="How clear-cut the recommendation is. Derived from distance to the cut-off, not a calibrated probability.">Confidence ${Math.round(it.conf * 100)}%</div>
+    <ul>${(it.reasons || []).map(r => `<li class="${r.s > 0 ? 'p' : r.s < 0 ? 'n' : 'z'}">${esc(r.t)}</li>`).join('') || '<li class="z">No notable issues</li>'}</ul></div>` : '';
+  const faces = a && a.faces ? a.faces : [];
+  const t = eyeThreshold(S.settings.sensitivity);
+  el.innerHTML = `<div class="photo"><div class="ttl">${esc(displayName(it))}</div><div class="src ${a && a.src === 'embedded-preview' ? 'emb' : ''}">${srcLine}</div>
+  <div class="flagrow"><button class="btn k ${it.flag === 1 ? 'on' : ''}" data-f="1">${icon('check')}Pick</button><button class="btn r ${it.flag === -1 ? 'on' : ''}" data-f="-1">${icon('x')}Reject</button><button class="btn" data-f="0">Clear</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="starsel">${[1, 2, 3, 4, 5].map(n => `<button data-s="${n}" class="${n <= it.stars ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
+  <div class="labels"><button class="none ${!it.label ? 'on' : ''}" data-l="" title="No label"></button>${Object.entries(LABEL_COL).map(([k, v]) => `<button data-l="${k}" class="${it.label === k ? 'on' : ''}" style="background:${v}" title="${k}"></button>`).join('')}</div></div>
+  ${recBox}
+  ${faces.length ? `<h4>Faces (${faces.length})</h4><div class="faces" id="pFaces">${faces.slice(0, 12).map((f, i) => { const e = faceEyes(f, t); return `<figure class="${e.closed ? 'closed' : ''}"><canvas data-fi="${i}"></canvas>${e.closed ? 'Eyes closed' : e.half ? 'Blinking' : 'Eyes open'}${f.sm > 0.5 ? ' · smile' : ''}</figure>`; }).join('')}</div>` : ''}
+  ${a ? `<h4>Scores</h4>${meter('Focus', c.subject ?? 0, it._ratio != null ? (it._ratio * 100).toFixed(0) + '%' : '')}${c.eyes != null ? meter('Eye sharpness', c.eyes) : ''}${c.open != null ? meter('Eyes open', c.open) : ''}${meter('Exposure', c.exposure ?? 0)}${c.expression != null ? meter('Expression', c.expression) : ''}${meter('Composition', c.composition ?? 0)}${meter('Motion', c.motion ?? 0)}
+    <p class="note">Focus is relative to this shoot's median (100% = typical). Clipped highlights ${(a.clipHi * 100).toFixed(1)}%, shadows ${(a.clipLo * 100).toFixed(1)}%.</p>` : ''}
+  <h4>Camera</h4><div class="kv"><span>Camera</span><b>${esc(m.camera || '—')}</b><span>Lens</span><b>${esc(m.lens || '—')}</b><span>ISO</span><b>${m.iso || '—'}</b><span>Aperture</span><b>${m.f ? 'f/' + m.f : '—'}</b><span>Shutter</span><b>${fmtShutter(m.shutter)}</b><span>Focal length</span><b>${m.focal ? Math.round(m.focal) + ' mm' : '—'}</b><span>Captured</span><b>${fmtTime(it.capture)}${m.timeSource === 'file' ? ' (file date)' : ''}</b><span>Files</span><b>${it.files.map(f => esc(f.ext.toUpperCase()) + ' ' + fmtBytes(f.size)).join('<br>')}</b></div>
+  <p class="note" style="word-break:break-all">${esc(it.files[0].path)}</p>
+  <div class="flagrow"><button class="btn" id="pCover">${S.project.coverId === it.id ? 'This is the project cover' : 'Use as project cover'}</button><button class="btn" id="pReveal">Show in folder</button></div></div>`;
+  $('#pCover').onclick = () => { S.project.coverId = it.id; markDirty(); renderSide(); renderPhotoPanel(); toast('Project cover updated'); };
+  $('#pReveal').onclick = () => window.api.shell.show(it.files[0].path);
+  el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => setFlag(+b.dataset.f, [it]));
+  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => setStars(+b.dataset.s, [it]));
+  el.querySelectorAll('[data-l]').forEach(b => b.onclick = () => setLabel(b.dataset.l || null, [it]));
+  if (faces.length) loadImg(previewUrl(it)).then(im => { if (current() !== it) return; el.querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi])); }).catch(() => {});
+}
+
+// ---------- wiring ----------
+export function initView() {
+  const wrap = $('#gridwrap');
+  wrap.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawGrid(false); }); });
+  new ResizeObserver(() => drawGrid(false)).observe(wrap);
+  $('#cells').addEventListener('click', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const i = +el.dataset.i, it = S.view[i];
+    if (e.ctrlKey || e.metaKey) { S.sel.size === 0 && current() && S.sel.add(current().id); S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id); setCur(i, { keepSel: true, scroll: false }); }
+    else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
+    else setCur(i, { scroll: false });
+  });
+  $('#cells').addEventListener('dblclick', e => { const el = e.target.closest('[data-i]'); if (el) emit('loupe'); });
+  on('view', () => { renderGrid(); renderSide(); renderStatus(); renderRight(); });
+  on('items', ids => { repaintIds(ids); renderSide(); renderStatus(); if (current() && ids.includes(current().id) || S.rightTab === 'project') renderRight(); });
+  on('scored', () => { for (const [i, el] of els) paint(el, i); renderSide(); renderStatus(); renderRight(); });
+  on('analysed', ids => repaintIds(ids));
+  on('progress', () => { renderStatus(); renderSide(); if (S.rightTab === 'project') renderProjectPanel(); });
+  on('cur', () => { if (S.rightTab === 'photo') renderPhotoPanel(); });
+  on('hw', renderHw);
+  on('dirty', () => { document.title = 'Cull Studio Pro' + (S.dirty && !S.settings.autosave ? ' • unsaved' : ''); });
+}
+export { save };

@@ -1,0 +1,21 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
+contextBridge.exposeInMainWorld('api', {
+  win: { min: () => inv('win:min'), max: () => inv('win:max'), close: () => inv('win:close'), fullscreen: () => inv('win:fullscreen'), onBeforeClose: cb => ipcRenderer.on('app:before-close', cb), onState: cb => ipcRenderer.on('win:state', (e, m) => cb(m)) },
+  pickFolder: opts => inv('dialog:folder', opts),
+  saveDialog: opts => inv('dialog:save', opts),
+  scan: folders => inv('fs:scan', folders),
+  exists: p => inv('fs:exists', p),
+  setRoots: roots => inv('roots:set', roots),
+  settings: { get: () => inv('settings:get'), set: patch => inv('settings:set', patch), reset: () => inv('settings:reset') },
+  projects: { list: () => inv('proj:list'), load: id => inv('proj:load', id), save: (id, json) => inv('proj:save', id, json), saveEmb: (id, json) => inv('proj:saveEmb', id, json), remove: id => inv('proj:delete', id) },
+  cache: { size: () => inv('cache:size'), clear: () => inv('cache:clear') },
+  shell: { show: p => inv('shell:show', p), open: p => inv('shell:open', p) },
+  sysInfo: () => inv('sys:info'),
+  exportXmp: (items, map) => inv('export:xmp', items, map),
+  exportCopy: (items, opts) => inv('export:copy', items, opts),
+  exportCsv: (file, header, rows) => inv('export:csv', file, header, rows),
+  onExportProgress: cb => { ipcRenderer.removeAllListeners('export:progress'); ipcRenderer.on('export:progress', (e, n, t) => cb(n, t)); },
+  checkUpdate: url => inv('update:check', url)
+});

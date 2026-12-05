@@ -1,0 +1,186 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const raw = require('./raw');
+const store = require('./store');
+const exporter = require('./exporter');
+const license = require('./license');
+
+// WebGL is needed by the face model even in CPU mode. On PCs without a usable GPU
+// Chromium may fall back to its software renderer; this switch allows that.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+if (process.env.CSP_USER_DATA) app.setPath('userData', process.env.CSP_USER_DATA); // isolated profile for automated tests
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'csp', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+]);
+
+const ROOT = path.join(__dirname, '..', '..');
+const RENDERER = path.join(ROOT, 'src', 'renderer');
+const MP = path.join(ROOT, 'node_modules', '@mediapipe', 'tasks-vision');
+const MODELS = path.join(ROOT, 'models');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.json': 'application/json', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream' };
+
+let win;
+let allowedRoots = [];
+const allowed = p => { const r = path.resolve(p); return allowedRoots.some(a => r === a || r.startsWith(a + path.sep)); };
+
+function within(base, rel) {
+  const p = path.resolve(base, '.' + path.sep + rel);
+  if (p !== base && !p.startsWith(base + path.sep)) throw new Error('outside');
+  return p;
+}
+async function fileResponse(p, extra = {}) {
+  const data = await fs.promises.readFile(p);
+  return new Response(data, { headers: { 'content-type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-source, x-size', ...extra } });
+}
+const notFound = (msg = 'not found') => new Response(msg, { status: 404, headers: { 'access-control-allow-origin': '*' } });
+
+async function handle(req) {
+  const u = new URL(req.url);
+  const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+  try {
+    if (u.host === 'app') {
+      if (rel.startsWith('vendor/mediapipe/')) return await fileResponse(within(MP, rel.slice('vendor/mediapipe/'.length)));
+      if (rel.startsWith('vendor/utif/')) return await fileResponse(within(path.join(ROOT, 'node_modules', 'utif'), rel.slice('vendor/utif/'.length)));
+      if (rel.startsWith('vendor/pako/')) return await fileResponse(within(path.join(ROOT, 'node_modules', 'pako'), rel.slice('vendor/pako/'.length)));
+      if (rel.startsWith('models/')) return await fileResponse(within(MODELS, rel.slice('models/'.length)));
+      return await fileResponse(within(RENDERER, rel || 'index.html'));
+    }
+    if (u.host === 'img') {
+      const p = u.searchParams.get('p');
+      if (!p || !allowed(p)) return notFound('not in an open project');
+      if (rel === 'meta') return new Response(JSON.stringify(await raw.readMeta(p)), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+      if (rel === 'preview') {
+        const o = +u.searchParams.get('o') || 1;
+        if (raw.isRaw(p)) {
+          const r = await raw.rawPreview(p, o);
+          return new Response(r.data, { headers: { 'content-type': 'image/jpeg', 'x-source': 'embedded-preview', 'x-size': r.w + 'x' + r.h, 'cache-control': 'max-age=600', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-source, x-size' } });
+        }
+        return await fileResponse(p, { 'x-source': 'image', 'cache-control': 'max-age=600' });
+      }
+    }
+    if (u.host === 'cache') {
+      // cache/<projectId>/<kind>/<name>.jpg
+      const [pid, kind, name] = rel.split('/');
+      if (!/^[a-z0-9-]+$/i.test(pid || '') || !/^(thumb|mid)$/.test(kind || '') || !/^[a-z0-9-]+\.jpg$/i.test(name || '')) return notFound();
+      const dir = path.join(store.cacheDir(pid), kind);
+      const f = path.join(dir, name);
+      if (req.method === 'PUT') {
+        await fs.promises.mkdir(dir, { recursive: true });
+        await fs.promises.writeFile(f, Buffer.from(await req.arrayBuffer()));
+        return new Response('ok');
+      }
+      if (!fs.existsSync(f)) return notFound();
+      return await fileResponse(f, { 'cache-control': 'no-cache' });
+    }
+  } catch (e) {
+    return new Response(String(e.message || e), { status: 500, headers: { 'access-control-allow-origin': '*' } });
+  }
+  return notFound();
+}
+
+function createWindow() {
+  const s = store.getSettings();
+  win = new BrowserWindow({
+    width: 1600, height: 960, minWidth: 1100, minHeight: 680, frame: false, backgroundColor: '#101114', show: false,
+    icon: path.join(ROOT, 'build', 'icon.png'), title: 'Cull Studio Pro',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
+  });
+  win.loadURL('csp://app/index.html' + (s.theme === 'light' ? '#light' : ''));
+  win.once('ready-to-show', () => { win.show(); if (process.env.CSP_MAXIMIZE) win.maximize(); });
+  win.on('maximize', () => win.webContents.send('win:state', true));
+  win.on('unmaximize', () => win.webContents.send('win:state', false));
+  // Let the page save before the window goes away (Alt+F4, taskbar close, shutdown)
+  win.on('close', e => {
+    if (win.forceClose) return;
+    e.preventDefault();
+    win.webContents.send('app:before-close');
+    setTimeout(() => { if (!win.isDestroyed()) { win.forceClose = true; win.close(); } }, 4000);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', e => e.preventDefault());
+}
+
+const SKIP_DIRS = /^(\.|\$RECYCLE\.BIN$|System Volume Information$|@eaDir$)/i;
+async function scan(folder, out) {
+  let entries;
+  try { entries = await fs.promises.readdir(folder, { withFileTypes: true }); } catch (e) { return out; }
+  for (const e of entries) {
+    const p = path.join(folder, e.name);
+    if (e.isDirectory()) { if (!SKIP_DIRS.test(e.name)) await scan(p, out); }
+    else if (e.isFile() && (raw.isRaw(p) || raw.isImage(p)) && !e.name.startsWith('._')) {
+      try { const st = await fs.promises.stat(p); out.push({ path: p, size: st.size, mtime: st.mtimeMs }); } catch (err) { /* vanished */ }
+    }
+  }
+  return out;
+}
+
+function registerIpc() {
+  ipcMain.handle('win:min', () => win.minimize());
+  ipcMain.handle('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize(), win.isMaximized()));
+  ipcMain.handle('win:close', () => { win.forceClose = true; win.close(); });
+  ipcMain.handle('win:fullscreen', () => { win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+  ipcMain.handle('dialog:folder', async (e, opts = {}) => {
+    const r = await dialog.showOpenDialog(win, { title: opts.title || 'Choose folder', defaultPath: opts.defaultPath || undefined, properties: ['openDirectory', 'createDirectory', ...(opts.multi ? ['multiSelections'] : [])] });
+    return r.canceled ? null : r.filePaths;
+  });
+  ipcMain.handle('dialog:save', async (e, opts = {}) => {
+    const r = await dialog.showSaveDialog(win, { title: opts.title, defaultPath: opts.defaultPath, filters: opts.filters });
+    return r.canceled ? null : r.filePath;
+  });
+  ipcMain.handle('fs:scan', async (e, folders) => {
+    const out = [];
+    for (const f of folders) await scan(path.resolve(f), out);
+    return out;
+  });
+  ipcMain.handle('fs:exists', (e, p) => fs.existsSync(p));
+  ipcMain.handle('roots:set', (e, roots) => { allowedRoots = (roots || []).map(r => path.resolve(r)); return true; });
+  ipcMain.handle('settings:get', () => store.getSettings());
+  ipcMain.handle('settings:set', (e, patch) => store.setSettings(patch));
+  ipcMain.handle('settings:reset', () => store.resetSettings());
+  ipcMain.handle('proj:list', () => store.listProjects());
+  ipcMain.handle('proj:load', (e, id) => store.loadProject(id));
+  ipcMain.handle('proj:save', (e, id, json) => store.saveProject(id, json));
+  ipcMain.handle('proj:saveEmb', (e, id, json) => store.saveEmb(id, json));
+  ipcMain.handle('proj:delete', (e, id) => store.deleteProject(id));
+  ipcMain.handle('cache:size', () => store.cacheSize());
+  ipcMain.handle('cache:clear', () => store.clearCache());
+  ipcMain.handle('shell:show', (e, p) => { if (fs.existsSync(p)) shell.showItemInFolder(p); });
+  ipcMain.handle('shell:open', (e, p) => { if (fs.existsSync(p)) shell.openPath(p); });
+  ipcMain.handle('sys:info', async () => {
+    let gpu = null;
+    try { gpu = await app.getGPUInfo('basic'); } catch (e) { gpu = null; }
+    return {
+      version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome,
+      platform: process.platform + ' ' + os.release(), arch: process.arch, cpus: os.cpus().length, cpuModel: (os.cpus()[0] || {}).model,
+      memGB: Math.round(os.totalmem() / 1073741824), gpuFeatures: app.getGPUFeatureStatus(), gpuDevices: gpu && gpu.gpuDevice,
+      userData: app.getPath('userData'), license: license.status()
+    };
+  });
+  const progress = ch => (n, t) => win.webContents.send(ch, n, t);
+  ipcMain.handle('export:xmp', async (e, items, map) => exporter.writeSidecars(items, map, path.join(app.getPath('userData'), 'xmp-backups'), progress('export:progress')));
+  ipcMain.handle('export:copy', async (e, items, opts) => exporter.copyItems(items, opts, progress('export:progress')));
+  ipcMain.handle('export:csv', async (e, file, header, rows) => exporter.writeCsv(file, header, rows));
+  ipcMain.handle('update:check', async (e, url) => {
+    if (!url) return { ok: false, message: 'No update source is set. Add a releases URL in Settings.' };
+    try {
+      const r = await fetch(url, { headers: { 'user-agent': 'CullStudioPro', accept: 'application/vnd.github+json' } });
+      if (!r.ok) return { ok: false, message: 'Update server answered ' + r.status };
+      const j = await r.json();
+      const latest = String(j.tag_name || j.version || '').replace(/^v/, '');
+      const cmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+      return { ok: true, current: app.getVersion(), latest, newer: latest ? cmp(latest, app.getVersion()) > 0 : false, url: j.html_url || null };
+    } catch (err) { return { ok: false, message: 'Could not reach the update server: ' + err.message }; }
+  });
+}
+
+app.whenReady().then(() => {
+  store.init(app.getPath('userData'));
+  protocol.handle('csp', handle);
+  registerIpc();
+  createWindow();
+});
+app.on('window-all-closed', () => app.quit());

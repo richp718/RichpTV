@@ -1,0 +1,47 @@
+name: Cull Studio Pro - Windows installer
+
+on:
+  push:
+    paths: [ 'cull-studio-pro/**', '.github/workflows/cull-studio-pro-windows.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: cull-studio-pro
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          npm ci
+          pip install pillow
+
+      - name: Unit tests (on Windows)
+        shell: bash
+        run: |
+          python test/make-fixtures.py test/sample-images test/fixtures
+          FIXTURES=test/fixtures npm test
+
+      - name: Build installer and portable exe
+        run: npx electron-builder --win nsis portable --x64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CullStudioPro-Windows
+          path: |
+            cull-studio-pro/dist/*.exe
+          if-no-files-found: error
