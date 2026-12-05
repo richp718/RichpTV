@@ -43,7 +43,7 @@ function renderChips() {
     closed: [['All', null], ['Eyes closed', i => i.issues.closed], ['Mid-blink', i => i.issues.half && !i.issues.closed]],
     exposure: [['All', null], ['Overexposed', i => i.issues.over], ['Underexposed', i => i.issues.under]],
     dups: [['All groups', null], ['Bursts', i => i.gKind === 'burst'], ['Similar', i => i.gKind === 'similar'], ['Duplicates', i => i.gKind === 'duplicate'], ['Brackets', i => i.gKind === 'bracket']],
-    review: [['All to review', null], ['AI keep', i => i.rec === 'keep'], ['AI reject', i => i.rec === 'reject']]
+    review: [['All to review', null], ['AI keep', i => i.rec === 'keep' && !i.maybe], ['Maybe', i => i.maybe], ['AI reject', i => i.rec === 'reject']]
   };
   const set = sets[S.cat];
   el.hidden = !set;
@@ -116,6 +116,8 @@ async function boot() {
   $$('.rtabs button').forEach(b => b.onclick = () => { S.rightTab = b.dataset.rt; renderRight(); });
   // Toolbar
   $('#vGrid').onclick = () => setLayout('grid');
+  S.stack = S.settings.stack !== false; $('#vStack').classList.toggle('on', S.stack);
+  $('#vStack').onclick = () => { S.stack = !S.stack; S.openStacks.clear(); $('#vStack').classList.toggle('on', S.stack); api.settings.set({ stack: S.stack }); refresh(); };
   $('#vList').onclick = () => setLayout('list');
   $('#tSize').oninput = e => { S.size = +e.target.value; renderGrid(); };
   $('#sort').onchange = e => { S.sort = e.target.value; refresh(); };

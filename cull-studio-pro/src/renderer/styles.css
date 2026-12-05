@@ -55,7 +55,7 @@ input[type=range] { accent-color: var(--gold); }
 .pcard b { display: block; font-size: 20px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pcard span { color: var(--dim); font-size: 16px; }
 .snav { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; }
-.snav button { display: flex; align-items: center; gap: 16px; height: 52px; margin: 0; padding: 0 20px 0 28px; border: 0; background: none; font-size: 19px; text-align: left; color: var(--ink); }
+.snav button { display: flex; align-items: center; gap: 16px; height: 46px; margin: 0; padding: 0 20px 0 28px; border: 0; background: none; font-size: 19px; text-align: left; color: var(--ink); }
 .snav button svg { width: 30px; height: 30px; stroke-width: 1.5; }
 .snav button span { flex: 1; }
 .snav button b { font-weight: 500; font-size: 14px; color: var(--dim); }
@@ -243,7 +243,8 @@ input[type=range] { accent-color: var(--gold); }
 .labels button.none { background: transparent; border: 1px dashed var(--dim); }
 
 /* Viewer (loupe / compare) */
-.viewer { position: fixed; inset: 0; z-index: 40; background: #0a0a0c; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto 104px; }
+.viewer { position: fixed; inset: 0; z-index: 40; background: #0a0a0c; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto 104px; grid-template-columns: minmax(0, 1fr) auto; }
+.viewer > .vtop, .viewer > .vinfo, .viewer > .film { grid-column: 1 / -1; }
 .vtop { display: flex; align-items: center; gap: 12px; padding: 0 14px; background: #141519; border-bottom: 1px solid var(--line); }
 .vtop .t { font-weight: 600; font-size: 17px; }
 .vtop .d { color: var(--dim); font-size: 14px; }
@@ -386,3 +387,39 @@ table.t th { color: var(--dim); font-weight: 500; }
 /* Overlays cover the title bar. On Windows the title bar's drag area would otherwise swallow
    clicks on buttons drawn over it (the viewer's Back button), so overlays opt out of it. */
 .viewer, .viewer *, .modal, .modal *, .toast { -webkit-app-region: no-drag; }
+
+/* Maybe badge, stacks */
+.b-rec.m { color: #93c5fd; font-weight: 800; font-size: 17px; border-color: #60a5fa88; }
+.stackb { position: absolute; top: 8px; left: 46px; height: 30px; padding: 0 9px; border-radius: 15px; border: 1px solid #ffffff33; background: #000b; color: #fff; font: inherit; font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.stackb svg { width: 15px; height: 15px; }
+.stackb:hover, .stackb.open { background: var(--gold); color: #101114; border-color: var(--gold); }
+.seg button.wide { width: auto; padding: 0 14px; display: inline-flex; gap: 8px; align-items: center; font: inherit; font-size: 15px; }
+.seg button.wide svg { width: 18px; height: 18px; }
+.snav button.sub { height: 36px; padding-left: 58px; gap: 12px; font-size: 16px; color: #d1d5db; }
+.snav button.sub svg { width: 18px; height: 18px; }
+
+/* Key faces beside the large photo */
+.vfaces { width: 300px; background: #121317; border-left: 1px solid var(--line); overflow-y: auto; padding: 14px 14px 20px; }
+.vfaces h4 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.vfaces .note { margin: 0 0 12px; font-size: 13px; color: var(--dim); }
+.vfaces .kf { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vfaces .kf.one { grid-template-columns: 1fr; }
+.vfaces figure { margin: 0; position: relative; cursor: zoom-in; }
+.vfaces canvas.face { width: 100%; aspect-ratio: 1; border-radius: 8px; background: #000; display: block; border: 2px solid transparent; }
+.vfaces canvas.eyes { width: 100%; aspect-ratio: 2.4; border-radius: 6px; background: #000; display: block; margin-top: 4px; }
+.vfaces figure.closed canvas.face { border-color: var(--warn); }
+.vfaces figure.nf { opacity: .45; }
+.vfaces figure.nf canvas.face { border: 2px dashed #6b6d75; filter: grayscale(1); }
+.vfaces figcaption { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12.5px; margin-top: 4px; color: #d1d5db; }
+.vfaces figcaption .st.closed { color: #fdba74; } .vfaces figcaption .st.open { color: #86efac; }
+.vfaces figcaption button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); font: inherit; font-size: 11.5px; padding: 2px 6px; cursor: pointer; }
+.vfaces figcaption button:hover { color: #fff; border-color: #9ca3af; }
+.vfaces figure:hover canvas.face { border-color: var(--gold); }
+
+/* Export window */
+.xopt { display: flex; gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.xopt > div { flex: 1; }
+.xopt b { display: block; font-size: 16px; margin-bottom: 3px; }
+.xopt span { color: var(--dim); font-size: 14px; line-height: 1.4; }
+.xopt .btn { flex: none; }
+.chk { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: 15px; }

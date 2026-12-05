@@ -2,7 +2,7 @@
 export const S = {
   settings: null, sys: null, ml: { backend: 'starting', renderer: '', error: null, threads: 0 },
   project: null, items: [], byId: new Map(), embs: {},
-  view: [], cur: 0, sel: new Set(), cat: 'all', filter: 'all', sort: 'score', search: '', chip: null,
+  view: [], cur: 0, sel: new Set(), stack: true, openStacks: new Set(), cat: 'all', filter: 'all', sort: 'score', search: '', chip: null,
   layout: 'grid', size: 200, page: 'cull', rightTab: 'project',
   undo: [], redo: [], dirty: false, embDirty: false, scoreInfo: null,
   run: { active: false, paused: false, total: 0, done: 0, started: 0, elapsed: 0, rate: 0 },

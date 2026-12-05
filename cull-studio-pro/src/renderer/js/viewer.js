@@ -177,11 +177,12 @@ function renderInfo() {
   $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">AI: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
     <span class="vstars">${[1, 2, 3, 4, 5].map(n => `<i data-vs="${n}" class="${n <= it.stars ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''}">★</i>`).join('')}</span>
     <button class="vbtn k ${it.flag === 1 ? 'on' : ''}" data-vf="1" title="Pick (P)">✓ Pick</button><button class="vbtn r ${it.flag === -1 ? 'on' : ''}" data-vf="-1" title="Reject (X)">✕ Reject</button>
-    <span class="grow"></span>${faces.length ? `<span>Faces <small style="color:var(--dim)">(click one that isn't a face)</small></span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${f.nf ? 'nf' : faceEyes(f, t).closed ? 'closed' : ''}" title="${f.nf ? 'Not a face (click to count it again)' : (faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open') + ': click if this is not a face'}"></canvas>`).join('')}</div>` : ''}`;
+    <span class="grow"></span>${faces.length && V.mode !== 'loupe' ? `<span>Faces <small style="color:var(--dim)">(click one that isn't a face)</small></span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${f.nf ? 'nf' : faceEyes(f, t).closed ? 'closed' : ''}" title="${f.nf ? 'Not a face (click to count it again)' : (faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open') + ': click if this is not a face'}"></canvas>`).join('')}</div>` : ''}`;
   $('#vinfo').querySelectorAll('canvas[data-fi]').forEach(cv => cv.onclick = () => { toggleNotFace(it, +cv.dataset.fi); renderInfo(); refreshCaps(); });
   $('#vinfo').querySelectorAll('[data-vs]').forEach(b => b.onclick = () => { const n = +b.dataset.vs; setStars(it.stars === n ? 0 : n, [it]); renderInfo(); });
   $('#vinfo').querySelectorAll('[data-vf]').forEach(b => b.onclick = () => { const f = +b.dataset.vf; setFlag(it.flag === f ? 0 : f, [it]); renderInfo(); refreshCaps(); });
   if (faces.length) loadImg(previewUrl(it)).then(im => $('#vinfo').querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi], 0.15))).catch(() => {});
+  renderKeyFaces(it);
 }
 function renderFilm() {
   const f = $('#film');
@@ -232,3 +233,42 @@ export function viewerKey(action) {
 }
 on('items', () => { if (V.open) { panes.forEach(p => p.el.classList.toggle('rj', p.it.flag === -1)); renderInfo(); renderFilm(); } });
 window.addEventListener('resize', () => panes.forEach(apply));
+
+// Key faces: every face in the photo, large, with its eyes at full resolution. Click a face to
+// zoom the photo to 100% on it; "Not a face" removes a wrong detection from the scoring.
+function renderKeyFaces(it) {
+  const el = $('#vfaces');
+  const faces = it && it.a && it.a.faces ? it.a.faces : [];
+  if (V.mode !== 'loupe' || !faces.length) { el.hidden = true; el.innerHTML = ''; requestAnimationFrame(() => panes.forEach(apply)); return; }
+  const t = eyeThreshold(S.settings.sensitivity);
+  const order = faces.map((f, i) => i).sort((a, b) => (faces[b].b[2] - faces[b].b[0]) - (faces[a].b[2] - faces[a].b[0])).slice(0, 12);
+  const real = faces.filter(f => !f.nf).length;
+  const wasHidden = el.hidden;
+  el.hidden = false;
+  el.innerHTML = `<h4>Key faces (${real})</h4><p class="note">Click a face to zoom in on it.</p><div class="kf ${order.length === 1 ? 'one' : ''}">${order.map(i => {
+    const f = faces[i], e = faceEyes(f, t);
+    const st = f.nf ? '<span class="st">Not a face</span>' : e.closed ? '<span class="st closed">Eyes closed</span>' : e.half ? '<span class="st closed">Blinking</span>' : '<span class="st open">Eyes open</span>';
+    return `<figure data-kf="${i}" class="${f.nf ? 'nf' : e.closed ? 'closed' : ''}"><canvas class="face"></canvas><canvas class="eyes"></canvas><figcaption>${st}<button data-nfb="${i}" title="${f.nf ? 'Count this as a face again' : 'This is not a face (balloon, picture, statue…)'}">${f.nf ? 'Undo' : 'Not a face'}</button></figcaption></figure>`;
+  }).join('')}</div>`;
+  if (wasHidden) requestAnimationFrame(() => panes.forEach(apply));
+  loadImg(previewUrl(it)).then(im => {
+    if (!V.open || panes[V.pane]?.it !== it) return;
+    el.querySelectorAll('[data-kf]').forEach(fig => {
+      const f = faces[+fig.dataset.kf];
+      drawFace(fig.querySelector('canvas.face'), im, f, 0.2);
+      const ec = fig.querySelector('canvas.eyes'), e0 = f.e[0], e1 = f.e[1];
+      const x0 = Math.min(e0[0], e1[0]), x1 = Math.max(e0[2], e1[2]), y0 = Math.min(e0[1], e1[1]), y1 = Math.max(e0[3], e1[3]);
+      const W = im.naturalWidth, H = im.naturalHeight, w = (x1 - x0) * W * 1.3, h = w / 2.4, cx = (x0 + x1) / 2 * W, cy = (y0 + y1) / 2 * H;
+      const dpr = window.devicePixelRatio || 1;
+      ec.width = Math.max(60, ec.clientWidth * dpr); ec.height = Math.round(ec.width / 2.4);
+      const x = ec.getContext('2d'); x.imageSmoothingQuality = 'high';
+      x.drawImage(im, cx - w / 2, cy - h / 2, w, h, 0, 0, ec.width, ec.height);
+    });
+  }).catch(() => {});
+  el.querySelectorAll('[data-kf]').forEach(fig => fig.onclick = e => {
+    if (e.target.closest('[data-nfb]')) return;
+    const f = faces[+fig.dataset.kf];
+    setZoom(1, (f.b[0] + f.b[2]) / 2, (f.b[1] + f.b[3]) / 2);
+  });
+  el.querySelectorAll('[data-nfb]').forEach(b => b.onclick = e => { e.stopPropagation(); toggleNotFace(it, +b.dataset.nfb); renderInfo(); });
+}

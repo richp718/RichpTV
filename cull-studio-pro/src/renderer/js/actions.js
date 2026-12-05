@@ -120,6 +120,11 @@ export function redo() { const r = S.redo.pop(); if (!r) return toast('Nothing t
 const CAT = {
   all: () => true,
   review: it => it.a && it.rec && it.flagSource !== 'user',
+  selected: it => it.flag === 1 || (it.flag === 0 && it.rec === 'keep' && !it.maybe),
+  maybe: it => it.flag !== -1 && it.maybe,
+  rejected: it => it.flag === -1 || (it.flag === 0 && it.rec === 'reject'),
+  singles: it => it.a && !it.g,
+  grouped: it => it.g > 0,
   dups: it => it.g > 0,
   faces: it => realFaces(it.a).length > 0,
   blur: it => it.issues && (it.issues.blurry || it.issues.motion),
@@ -131,7 +136,7 @@ const CAT = {
 export const catTest = CAT;
 const FIL = {
   all: () => true, picks: it => it.flag === 1, rejects: it => it.flag === -1, unflagged: it => !it.flag,
-  aikeep: it => it.rec === 'keep', aireject: it => it.rec === 'reject',
+  aikeep: it => it.rec === 'keep', aireject: it => it.rec === 'reject', maybe: it => it.maybe,
   s1: it => it.stars >= 1, s3: it => it.stars >= 3, s5: it => it.stars >= 5,
   red: it => it.label === 'red', yellow: it => it.label === 'yellow', green: it => it.label === 'green', blue: it => it.label === 'blue', purple: it => it.label === 'purple'
 };
@@ -152,7 +157,22 @@ export function computeView() {
   const chip = S.chip;
   let v = S.items.filter(it => cat(it) && fil(it) && (!chip || chip.test(it)) &&
     (!q || it.name.toLowerCase().includes(q) || it.files.some(f => f.path.toLowerCase().includes(q)) || (it.meta && ((it.meta.camera || '') + ' ' + (it.meta.lens || '')).toLowerCase().includes(q))));
+  // Stacks: each group of similar shots shows as its best photo, with a badge to open the stack.
+  if (S.stack && S.cat !== 'dups') {
+    const shown = new Map();
+    for (const it of v) if (it.g) { const b = shown.get(it.g); if (!b || (it.gRank || 99) < (b.gRank || 99)) shown.set(it.g, it); }
+    v = v.filter(it => !it.g || S.openStacks.has(it.g) || shown.get(it.g) === it);
+  }
   v.sort(S.cat === 'dups' && S.sort === 'score' ? SORT.group : (SORT[S.sort] || SORT.score));
+  if (S.stack && S.openStacks.size) { // an open stack sits together, right after its best photo
+    const out = [], seen = new Set();
+    for (const it of v) {
+      if (seen.has(it)) continue;
+      if (it.g && S.openStacks.has(it.g)) { for (const m of v.filter(x => x.g === it.g).sort((x, y) => (x.gRank || 99) - (y.gRank || 99))) { out.push(m); seen.add(m); } }
+      else { out.push(it); seen.add(it); }
+    }
+    v = out;
+  }
   S.view = v;
   const i = keepId ? v.findIndex(x => x.id === keepId) : -1;
   S.cur = i >= 0 ? i : Math.min(S.cur, Math.max(0, v.length - 1));

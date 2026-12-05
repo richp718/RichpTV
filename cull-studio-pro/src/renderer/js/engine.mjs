@@ -282,7 +282,12 @@ export function scoreProject(items, embs, profile, opts = {}) {
     }
     if (excess > 0) targetNote = `${excess} more photo${excess > 1 ? 's' : ''} than your target scored ${PROTECT}+ and were kept.`;
   }
-  for (const it of done) { it.conf = +it.conf.toFixed(2); delete it._gBest; }
+  for (const it of done) {
+    it.conf = +it.conf.toFixed(2); delete it._gBest;
+    // "Maybe": kept, but only just. Worth a quick look before export.
+    it.maybe = it.rec === 'keep' && it.conf < 0.5;
+    if (it.maybe && !it.reasons.some(r => r.t.startsWith('Borderline'))) it.reasons.unshift({ t: 'Borderline keep: worth a quick look', s: 0 });
+  }
   return { groups: groups.size, targetNote, medians: { face: medFace, eye: medEye, global: medGlobal } };
 }
 
@@ -294,7 +299,7 @@ export function projectStats(items) {
     total: items.length, analysed: a.length, failed: items.filter(i => i.err).length,
     picks: items.filter(i => i.flag === 1).length, rejects: items.filter(i => i.flag === -1).length,
     unreviewed: items.filter(i => i.flag === 0).length,
-    aiKeep: a.filter(i => i.rec === 'keep').length, aiReject: a.filter(i => i.rec === 'reject').length,
+    aiKeep: a.filter(i => i.rec === 'keep' && !i.maybe).length, maybe: a.filter(i => i.maybe).length, aiReject: a.filter(i => i.rec === 'reject').length,
     faces, withFaces: a.filter(i => realFaces(i.a).length).length,
     closed: a.filter(i => i.issues && i.issues.closed).length,
     blurry: a.filter(i => i.issues && (i.issues.blurry || i.issues.motion)).length,

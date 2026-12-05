@@ -37,6 +37,9 @@
       <nav class="snav" id="snav">
         <button data-cat="all"><svg><use href="#i-sparkle"/></svg><span>AI Culling</span><b></b></button>
         <button data-cat="review"><svg><use href="#i-check-sq"/></svg><span>Review &amp; Select</span><b></b></button>
+        <button data-cat="selected" class="sub"><svg><use href="#i-check"/></svg><span>Selected</span><b></b></button>
+        <button data-cat="maybe" class="sub"><svg><use href="#i-help"/></svg><span>Maybe</span><b></b></button>
+        <button data-cat="rejected" class="sub"><svg><use href="#i-x"/></svg><span>Not selected</span><b></b></button>
         <button data-cat="dups"><svg><use href="#i-copy"/></svg><span>Duplicates</span><b></b></button>
         <button data-cat="faces"><svg><use href="#i-face"/></svg><span>Faces</span><b></b></button>
         <button data-cat="blur"><svg><use href="#i-focus"/></svg><span>Blurred / Focus</span><b></b></button>
@@ -53,6 +56,7 @@
         <div class="status" id="status"></div>
         <div class="toolbar" id="toolbar">
           <div class="seg"><button id="vGrid" class="on" aria-label="Grid view" title="Grid (G)"><svg><use href="#i-grid"/></svg></button><button id="vList" aria-label="List view" title="List"><svg><use href="#i-list"/></svg></button></div>
+          <div class="seg"><button id="vStack" class="on wide" title="Stacks: show each set of similar shots as its best photo (click the number on a photo to open the stack)"><svg><use href="#i-copy"/></svg><span>Stacks</span></button></div>
           <label class="size"><svg><use href="#i-small"/></svg><input type="range" id="tSize" min="140" max="420" value="200" aria-label="Thumbnail size"><svg><use href="#i-big"/></svg></label>
           <div class="dd"><select id="sort" aria-label="Sort">
             <option value="score">Sort: AI Score (High to Low)</option><option value="scoreAsc">Sort: AI Score (Low to High)</option>
@@ -103,6 +107,7 @@
 <div class="viewer" id="viewer" hidden>
   <div class="vtop" id="vtop"></div>
   <div class="vstage" id="vstage"></div>
+  <aside class="vfaces" id="vfaces" hidden></aside>
   <div class="vinfo" id="vinfo"></div>
   <div class="film" id="film"></div>
 </div>

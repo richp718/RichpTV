@@ -47,10 +47,11 @@ function cardHtml(it, i) {
   const url = thumbUrl(it);
   const flag = it.flag === 1 ? `<span class="badge b-flag k ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Picked automatically' : 'Picked'}">${icon('check')}</span>`
     : it.flag === -1 ? `<span class="badge b-flag r ${it.flagSource === 'ai' ? 'ai' : ''}" title="${it.flagSource === 'ai' ? 'Rejected automatically' : 'Rejected'}">${icon('x')}</span>` : '';
-  const rec = showRec() && it.rec ? `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>` : '';
+  const rec = showRec() && it.rec ? (it.maybe ? `<span class="badge b-rec m" title="Maybe: a borderline keep, worth a quick look">?</span>` : `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>`) : '';
+  const stackB = S.stack && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
-  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
+  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
   <div class="ft"><div class="stars">${starHtml(it.stars)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
 }
 function rowHtml(it) {
@@ -154,16 +155,18 @@ export function renderStatus() {
   const keepN = modeOf() === 'manual' ? st.picks : st.aiKeep, rejN = modeOf() === 'manual' ? st.rejects : st.aiReject;
   el.innerHTML = head
     + statHtml(modeOf() === 'manual' ? 'Picks' : 'Best Photos', '', `${icon('check')}${fmtN(keepN)}`, '')
+    + (modeOf() === 'manual' ? '' : statHtml('Maybe', '', `<span style="color:#93c5fd;display:flex;font-weight:800">?</span>${fmtN(st.maybe)}`))
     + statHtml('Rejected', '', `<span style="color:var(--rej);display:flex">${icon('x')}</span>${fmtN(rejN)}`)
     + statHtml('Duplicates', 'copy', `${icon('copy')}${fmtN(st.groups)}`)
     + statHtml('Blurry', '', `<span style="color:var(--blur);display:flex">${icon('focus')}</span>${fmtN(st.blurry)}`)
-    + `<button class="btn outline" id="sReview">Review Results</button>`;
+    + `<button class="btn outline" id="sReview">Review Results</button><button class="btn gold" id="sExport">${icon('export')}Export</button>`;
   $('#status .stat b svg') && ($('#status .stat b svg').style.color = 'var(--keep)');
   const b = id => el.querySelector(id);
   b('#sPause') && (b('#sPause').onclick = () => (S.run.paused ? resumeRun() : pauseRun()));
   b('#sCancel') && (b('#sCancel').onclick = cancelRun);
   b('#sResume') && (b('#sResume').onclick = resumeRun);
   b('#sReview').onclick = () => emit('cat', 'review');
+  b('#sExport') && (b('#sExport').onclick = () => emit('exportWindow'));
 }
 
 // ---------- sidebar ----------
@@ -314,6 +317,8 @@ export function initView() {
       return;
     }
     if (e.target.closest('[data-open]')) { setCur(i, { scroll: false }); emit('loupe'); return; }
+    const sb = e.target.closest('[data-stack]');
+    if (sb) { const g = +sb.dataset.stack; S.openStacks.has(g) ? S.openStacks.delete(g) : S.openStacks.add(g); refresh(); setCur(S.view.findIndex(x => x.id === it.id), { scroll: false }); return; }
     if (e.ctrlKey || e.metaKey) { S.sel.size === 0 && current() && S.sel.add(current().id); S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id); setCur(i, { keepSel: true, scroll: false }); }
     else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
     else setCur(i, { scroll: false });

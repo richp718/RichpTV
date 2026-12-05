@@ -283,4 +283,49 @@ export async function runXmp(scope, out) {
   const c = document.getElementById('xmClose'); c && (c.onclick = () => { $('#modal').hidden = true; });
 }
 on('xmp', scope => runXmp(scope));
+
+// ---------- Export window (opened from the Cull screen) ----------
+// "Selected" means what you picked, plus the AI's keeps you have not overruled; Maybe is optional.
+const effFlag = it => it.flag || (it.rec === 'keep' && !it.maybe ? 1 : it.rec === 'reject' && !it.maybe ? -1 : 0);
+const RAW_RE = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
+export function openExportWindow() {
+  if (!S.project) return toast('Open a project first');
+  const sel = () => S.items.filter(it => effFlag(it) === 1 || ($('#eMaybe') && $('#eMaybe').checked && it.flag === 0 && it.maybe));
+  const maybeN = S.items.filter(it => it.flag === 0 && it.maybe).length;
+  modal(`<h3 id="eTitle"></h3>
+    <p class="note">Your original photos are never changed, moved or deleted.</p>
+    ${maybeN ? `<label class="chk"><input type="checkbox" id="eMaybe"> Include the ${fmtN(maybeN)} Maybe photo${maybeN === 1 ? '' : 's'}</label>` : ''}
+    <div class="xopt"><div><b>Copy to a folder</b><span>Copies the selected photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span></div><button class="btn gold" id="eCopy">Choose folder…</button></div>
+    <div class="xopt"><div><b>Lightroom Classic</b><span>Writes ratings and colour labels into .xmp sidecars beside your RAW files: selected = ${esc(S.settings.xmp.pickLabel || 'green')} label, not selected = ${S.settings.xmp.rejectMode === 'none' ? 'nothing' : esc(S.settings.xmp.rejectLabel || 'red') + ' label'}. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
+    <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of every photo with its decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
+    <div id="eOut"></div>
+    <div class="acts"><button class="btn" id="eMore">More export options</button><button class="btn" id="eClose">Close</button></div>`, (b, close) => {
+    const title = () => { b.querySelector('#eTitle').textContent = `Export ${fmtN(sel().length)} selected photo${sel().length === 1 ? '' : 's'}`; };
+    title();
+    const m = b.querySelector('#eMaybe'); m && (m.onchange = title);
+    const out = b.querySelector('#eOut');
+    const progress = () => { out.innerHTML = '<div class="prog"><i></i></div>'; api.onExportProgress((n, t) => { const i = out.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; }); };
+    b.querySelector('#eClose').onclick = close;
+    b.querySelector('#eMore').onclick = () => { close(); emit('page', 'export'); };
+    b.querySelector('#eCopy').onclick = async () => {
+      const list = sel(); if (!list.length) return toast('Nothing selected yet');
+      const r0 = await api.pickFolder({ title: `Copy ${list.length} photos to…`, defaultPath: S.settings.exportDir || undefined }); if (!r0) return;
+      const dest = r0[0]; progress();
+      const r = await api.exportCopy(list.map(it => ({ ...wire(it), flag: 1 })), { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: S.settings.xmp });
+      await api.settings.set({ exportDir: dest });
+      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.</p><button class="btn" id="eShow">Open the folder</button>`;
+      out.querySelector('#eShow').onclick = () => api.shell.open(dest);
+    };
+    b.querySelector('#eLr').onclick = async () => {
+      const list = S.items.filter(it => it.a || it.flag);
+      const raws = list.filter(it => it.files.some(f => RAW_RE.test(f.path))).length;
+      progress();
+      const withMaybe = m && m.checked;
+      const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && it.flag === 0 && it.maybe ? 1 : effFlag(it) })), S.settings.xmp);
+      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (Ctrl+A), then Metadata › Read Metadata from Files.</p>`;
+    };
+    b.querySelector('#eCsv').onclick = () => { close(); emit('page', 'export'); setTimeout(() => { const x = document.getElementById('rGo'); x && x.scrollIntoView({ block: 'center' }); }, 100); };
+  });
+}
+on('exportWindow', openExportWindow);
 export { activeProfile, BUILTIN_PROFILES, save, displayName };
