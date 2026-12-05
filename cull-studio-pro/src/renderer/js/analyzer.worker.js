@@ -142,7 +142,38 @@ async function detectFaces(canvas, aw, ah) {
       for (const f of more) if (!faces.some(g => iou(g.b, f.b) > 0.3)) faces.push(f);
     }
   }
-  return faces.filter(f => (f.b[2] - f.b[0]) * aw >= 18);
+  faces = faces.filter(f => (f.b[2] - f.b[0]) * aw >= 18);
+  // Second look: the detector sometimes "finds" a face on round, shiny things (balloons, lamps).
+  // A real face is found again in the same place when the area around it is cropped and enlarged,
+  // and again when that crop is mirrored; those false detections are not. Tested: real faces
+  // overlap 0.66-0.97, shiny balloons 0.
+  const kept = [];
+  let dropped = 0;
+  for (const f of faces) {
+    const [a, b] = await recheck(canvas, f.b, aw, ah);
+    if (Math.min(a, b) >= 0.4) kept.push(f); else dropped++;
+  }
+  detectFaces.dropped = dropped;
+  return kept;
+}
+const boxOf = P => { let a = 1, b = 1, c = 0, d = 0; for (const p of P) { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x); d = Math.max(d, p.y); } return [a, b, c, d]; };
+async function recheck(canvas, box, W, H) {
+  const fw = (box[2] - box[0]) * W, fh = (box[3] - box[1]) * H, s = Math.max(fw, fh) * 2.2;
+  const sx = (box[0] + box[2]) / 2 * W - s / 2, sy = (box[1] + box[3]) / 2 * H - s / 2, N = 256;
+  const out = [];
+  for (const flip of [false, true]) {
+    const c = new OffscreenCanvas(N, N), x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, N, N);
+    if (flip) { x.translate(N, 0); x.scale(-1, 1); }
+    x.drawImage(canvas, sx, sy, s, s, 0, 0, N, N);
+    let best = 0;
+    for (const lm of landmarker.detect(c).faceLandmarks) {
+      let b = boxOf(lm); if (flip) b = [1 - b[2], b[1], 1 - b[0], b[3]];
+      best = Math.max(best, iou([(sx + b[0] * s) / W, (sy + b[1] * s) / H, (sx + b[2] * s) / W, (sy + b[3] * s) / H], box));
+    }
+    out.push(best);
+  }
+  return out;
 }
 
 function toB64(int8) { let s = ''; const u = new Uint8Array(int8.buffer); for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
@@ -271,11 +302,11 @@ async function analyse(job) {
   const tmax = sorted[0] || 1;
   return {
     a: {
-      v: 2, src, w: W, h: H, sharp: +sharp.toFixed(2), coh: +coh.toFixed(3),
+      v: 3, src, w: W, h: H, sharp: +sharp.toFixed(2), coh: +coh.toFixed(3),
       tiles: { c: cols, r: rows, v: tiles.map(v => Math.round(v / tmax * 255)) },
       clipHi: +(clipHi / n).toFixed(4), clipLo: +(clipLo / n).toFixed(4), mean: Math.round(mean),
       p05: pct(0.05), p50: pct(0.5), p95: pct(0.95), hi: +(hi / n).toFixed(3), lo: +(lo / n).toFixed(3),
-      hash, faces, comp: +comp.toFixed(3), subj: subj.map(v => +v.toFixed(3)), ml: backend,
+      hash, faces, fdrop: detectFaces.dropped || 0, comp: +comp.toFixed(3), subj: subj.map(v => +v.toFixed(3)), ml: backend,
       ms: { decode: Math.round(t1 - t0), measure: Math.round(t2 - t1), ml: Math.round(performance.now() - t2) }
     },
     meta, emb

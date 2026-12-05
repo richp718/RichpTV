@@ -262,7 +262,7 @@ export function renderExport() {
       const m = it.meta || {}, iss = it.issues || {};
       return [it.files[0].path.split(/[\\/]/).pop(), it.files.slice(1).map(f => f.path.split(/[\\/]/).pop()).join(' '), it.files[0].path.replace(/[\\/][^\\/]*$/, ''), fmtTime(it.capture), m.camera, m.lens, m.iso, m.f, m.shutter ? fmtShutter(m.shutter) : '', m.focal,
         it.flag === 1 ? 'Pick' : it.flag === -1 ? 'Reject' : '', it.flag ? (it.flagSource === 'ai' ? 'AI' : 'Photographer') : '', it.stars || '', it.label || '', it.rec || '', it.score ?? '', it.conf ?? '', it.g || '', it.gRank || '',
-        it.a && it.a.faces ? it.a.faces.length : '', Object.keys(iss).filter(k => iss[k] === true).join(' '), (it.reasons || []).map(r => r.t).join('; '), it.err ? 'Error: ' + it.err : it.a ? it.a.src : 'Not analysed'];
+        it.a && it.a.faces ? it.a.faces.filter(f => !f.nf).length : '', Object.keys(iss).filter(k => iss[k] === true).join(' '), (it.reasons || []).map(r => r.t).join('; '), it.err ? 'Error: ' + it.err : it.a ? it.a.src : 'Not analysed'];
     });
     const r = await api.exportCsv(file, H, rows);
     $('#rOut').innerHTML = `<p class="ok-t">Saved ${fmtN(r.rows)} rows.</p>`;

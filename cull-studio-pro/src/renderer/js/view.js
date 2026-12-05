@@ -1,6 +1,6 @@
 // Workspace rendering: status strip, sidebar, virtual grid / list, right panel.
 import { S, $, $$, esc, icon, fmtN, pct, fmtDur, fmtTime, fmtShutter, fmtBytes, thumbUrl, previewUrl, displayName, on, emit, toast } from './state.js';
-import { current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save } from './actions.js';
+import { current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
 import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
@@ -281,7 +281,7 @@ export function renderPhotoPanel() {
   <div style="display:flex;justify-content:space-between;align-items:center"><div class="starsel">${[1, 2, 3, 4, 5].map(n => `<button data-s="${n}" class="${n <= it.stars ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>
   <div class="labels"><button class="none ${!it.label ? 'on' : ''}" data-l="" title="No label"></button>${Object.entries(LABEL_COL).map(([k, v]) => `<button data-l="${k}" class="${it.label === k ? 'on' : ''}" style="background:${v}" title="${k}"></button>`).join('')}</div></div>
   ${recBox}
-  ${faces.length ? `<h4>Faces (${faces.length})</h4><div class="faces" id="pFaces">${faces.slice(0, 12).map((f, i) => { const e = faceEyes(f, t); return `<figure class="${e.closed ? 'closed' : ''}"><canvas data-fi="${i}"></canvas>${e.closed ? 'Eyes closed' : e.half ? 'Blinking' : 'Eyes open'}${f.sm > 0.5 ? ' · smile' : ''}</figure>`; }).join('')}</div>` : ''}
+  ${faces.length ? `<h4>Faces (${faces.filter(f => !f.nf).length})</h4><p class="note" style="margin:-4px 0 8px">Not a face? Click it.</p><div class="faces" id="pFaces">${faces.slice(0, 12).map((f, i) => { const e = faceEyes(f, t); return `<figure class="${f.nf ? 'nf' : e.closed ? 'closed' : ''}" data-nf="${i}" title="${f.nf ? 'Marked as not a face: click to count it again' : 'Click if this is not a face'}"><canvas data-fi="${i}"></canvas>${f.nf ? 'Not a face' : e.closed ? 'Eyes closed' : e.half ? 'Blinking' : 'Eyes open'}${!f.nf && f.sm > 0.5 ? ' · smile' : ''}</figure>`; }).join('')}</div>` : ''}
   ${a ? `<h4>Scores</h4>${meter('Focus', c.subject ?? 0, it._ratio != null ? (it._ratio * 100).toFixed(0) + '%' : '')}${c.eyes != null ? meter('Eye sharpness', c.eyes) : ''}${c.open != null ? meter('Eyes open', c.open) : ''}${meter('Exposure', c.exposure ?? 0)}${c.expression != null ? meter('Expression', c.expression) : ''}${meter('Composition', c.composition ?? 0)}${meter('Motion', c.motion ?? 0)}
     <p class="note">Focus is relative to this shoot's median (100% = typical). Clipped highlights ${(a.clipHi * 100).toFixed(1)}%, shadows ${(a.clipLo * 100).toFixed(1)}%.</p>` : ''}
   <h4>Camera</h4><div class="kv"><span>Camera</span><b>${esc(m.camera || '—')}</b><span>Lens</span><b>${esc(m.lens || '—')}</b><span>ISO</span><b>${m.iso || '—'}</b><span>Aperture</span><b>${m.f ? 'f/' + m.f : '—'}</b><span>Shutter</span><b>${fmtShutter(m.shutter)}</b><span>Focal length</span><b>${m.focal ? Math.round(m.focal) + ' mm' : '—'}</b><span>Captured</span><b>${fmtTime(it.capture)}${m.timeSource === 'file' ? ' (file date)' : ''}</b><span>Files</span><b>${it.files.map(f => esc(f.ext.toUpperCase()) + ' ' + fmtBytes(f.size)).join('<br>')}</b></div>
@@ -291,6 +291,7 @@ export function renderPhotoPanel() {
   $('#pReveal').onclick = () => window.api.shell.show(it.files[0].path);
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => setFlag(+b.dataset.f, [it]));
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => setStars(+b.dataset.s, [it]));
+  el.querySelectorAll('[data-nf]').forEach(b => b.onclick = () => { toggleNotFace(it, +b.dataset.nf); renderPhotoPanel(); });
   el.querySelectorAll('[data-l]').forEach(b => b.onclick = () => setLabel(b.dataset.l || null, [it]));
   if (faces.length) loadImg(previewUrl(it)).then(im => { if (current() !== it) return; el.querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi])); }).catch(() => {});
 }

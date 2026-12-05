@@ -38,10 +38,13 @@ export function hamming(h1, h2) {
 }
 
 // Face signals for scoring: faces at least a quarter the size of the largest are "main" faces.
+// Faces the photographer has not marked "Not a face" (f.nf).
+export function realFaces(a) { return a && a.faces ? a.faces.filter(f => !f.nf) : []; }
 export function mainFaces(a) {
-  if (!a || !a.faces || !a.faces.length) return [];
-  const big = Math.max(...a.faces.map(area));
-  return a.faces.filter(f => area(f) >= big * 0.25);
+  const fs = realFaces(a);
+  if (!fs.length) return [];
+  const big = Math.max(...fs.map(area));
+  return fs.filter(f => area(f) >= big * 0.25);
 }
 export function eyeThreshold(sensitivity = 50) { return clamp(0.5 + (50 - sensitivity) / 250, 0.3, 0.7); }
 export function faceEyes(f, t) {
@@ -214,7 +217,7 @@ export function scoreProject(items, embs, profile, opts = {}) {
     const iss = it.issues, R = [];
     let rec = 'keep', conf;
     const hard = [];
-    const onFaces = it.a.faces && it.a.faces.length && profile.useFaces ? ' on faces' : '';
+    const onFaces = realFaces(it.a).length && profile.useFaces ? ' on faces' : '';
     if (iss.blurSevere) hard.push(['Out of focus' + onFaces, clamp((blurLimit * 0.7 - it._ratio) / (blurLimit * 0.7) + 0.6)]);
     else if (iss.blurry) hard.push(['Soft focus' + onFaces + ` (${Math.round(it._ratio * 100)}% of typical sharpness)`, clamp(0.45 + (blurLimit - it._ratio) / blurLimit)]);
     if (iss.motion && !iss.blurry && it._ratio < 0.85) hard.push(['Motion blur', 0.55]);
@@ -232,7 +235,7 @@ export function scoreProject(items, embs, profile, opts = {}) {
     if (iss.half) R.push({ t: 'Mid-blink on at least one face', s: -1 });
     if ((iss.over || iss.under) && !iss.exposureSevere) R.push({ t: it._exNote || (iss.over ? 'Highlights clipped' : 'Underexposed'), s: -1 });
     if (it._exNote && !iss.over && !iss.under) R.push({ t: it._exNote, s: 0 });
-    if (it._ratio >= 1.15) R.push({ t: profile.useFaces && it.a.faces && it.a.faces.length ? 'Faces sharper than most of the shoot' : 'Sharper than most of the shoot', s: 1 });
+    if (it._ratio >= 1.15) R.push({ t: profile.useFaces && realFaces(it.a).length ? 'Faces sharper than most of the shoot' : 'Sharper than most of the shoot', s: 1 });
     if (it._comps.open === 1) R.push({ t: 'All eyes open', s: 1 });
     if (it._comps.expression > 0.8) R.push({ t: 'Smiling', s: 1 });
     it.rec = rec; it.conf = conf; it.reasons = R;
@@ -285,14 +288,14 @@ export function scoreProject(items, embs, profile, opts = {}) {
 
 export function projectStats(items) {
   const a = items.filter(i => i.a);
-  const faces = a.reduce((n, i) => n + (i.a.faces ? i.a.faces.length : 0), 0);
+  const faces = a.reduce((n, i) => n + realFaces(i.a).length, 0);
   const groupIds = new Set(a.filter(i => i.g).map(i => i.g));
   return {
     total: items.length, analysed: a.length, failed: items.filter(i => i.err).length,
     picks: items.filter(i => i.flag === 1).length, rejects: items.filter(i => i.flag === -1).length,
     unreviewed: items.filter(i => i.flag === 0).length,
     aiKeep: a.filter(i => i.rec === 'keep').length, aiReject: a.filter(i => i.rec === 'reject').length,
-    faces, withFaces: a.filter(i => i.a.faces && i.a.faces.length).length,
+    faces, withFaces: a.filter(i => realFaces(i.a).length).length,
     closed: a.filter(i => i.issues && i.issues.closed).length,
     blurry: a.filter(i => i.issues && (i.issues.blurry || i.issues.motion)).length,
     exposure: a.filter(i => i.issues && (i.issues.over || i.issues.under)).length,

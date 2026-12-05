@@ -1,8 +1,8 @@
 // Loupe (one photo) and Compare (side by side, synchronised zoom), with a filmstrip.
 import { S, $, esc, icon, thumbUrl, previewUrl, displayName, toast, on } from './state.js';
-import { setFlag, setStars, current } from './actions.js';
+import { setFlag, setStars, current, toggleNotFace } from './actions.js';
 import { setCur, loadImg, drawFace } from './view.js';
-import { eyeThreshold, faceEyes } from './engine.mjs';
+import { eyeThreshold, faceEyes, realFaces } from './engine.mjs';
 
 export const V = { open: false, mode: 'loupe', items: [], pane: 0, zoom: 'fit', cx: 0.5, cy: 0.5, peak: false, groupId: null };
 const ZOOMS = [['fit', 'Fit'], [0.5, '50%'], [1, '100%'], [2, '200%']];
@@ -77,15 +77,15 @@ function buildStage() {
 }
 function capHtml(it) {
   const a = it.a, c = it._comps || {};
-  const eyes = a && a.faces && a.faces.length ? '<span class="eyes"><canvas title="Main face"></canvas><canvas class="wide" title="Eyes at full resolution"></canvas></span>' : '';
+  const eyes = realFaces(a).length ? '<span class="eyes"><canvas title="Main face"></canvas><canvas class="wide" title="Eyes at full resolution"></canvas></span>' : '';
   return `${eyes}<b>${esc(displayName(it))}</b><span>Score ${it.score ?? '—'}</span>${a ? `<span>Focus ${it._ratio != null ? Math.round(it._ratio * 100) + '%' : '—'}</span>${c.eyes != null ? `<span>Eyes ${Math.round(c.eyes * 100)}</span>` : ''}<span>Exposure ${Math.round((c.exposure ?? 0) * 100)}</span>${it.issues && it.issues.closed ? '<span style="color:#fdba74">Eyes closed</span>' : ''}` : ''}
     <span class="grow"></span><button class="btn k ${it.flag === 1 ? 'on' : ''}" data-f="1">${icon('check')}Keep</button><button class="btn r ${it.flag === -1 ? 'on' : ''}" data-f="-1">${icon('x')}Reject</button>`;
 }
 // Main face and both eyes, cropped from the full-resolution preview
 function drawEyes(p, im) {
   const box = p.el.querySelector('.eyes');
-  const fs = p.it.a && p.it.a.faces;
-  if (!box || !fs || !fs.length) return;
+  const fs = realFaces(p.it.a);
+  if (!box || !fs.length) return;
   const f = fs.reduce((m, x) => ((x.b[2] - x.b[0]) > (m.b[2] - m.b[0]) ? x : m));
   const closed = faceEyes(f, eyeThreshold(S.settings.sensitivity)).closed;
   const [fc, ec] = box.querySelectorAll('canvas');
@@ -177,7 +177,8 @@ function renderInfo() {
   $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">AI: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
     <span class="vstars">${[1, 2, 3, 4, 5].map(n => `<i data-vs="${n}" class="${n <= it.stars ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''}">★</i>`).join('')}</span>
     <button class="vbtn k ${it.flag === 1 ? 'on' : ''}" data-vf="1" title="Pick (P)">✓ Pick</button><button class="vbtn r ${it.flag === -1 ? 'on' : ''}" data-vf="-1" title="Reject (X)">✕ Reject</button>
-    <span class="grow"></span>${faces.length ? `<span>Faces</span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${faceEyes(f, t).closed ? 'closed' : ''}" title="${faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open'}"></canvas>`).join('')}</div>` : ''}`;
+    <span class="grow"></span>${faces.length ? `<span>Faces <small style="color:var(--dim)">(click one that isn't a face)</small></span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${f.nf ? 'nf' : faceEyes(f, t).closed ? 'closed' : ''}" title="${f.nf ? 'Not a face (click to count it again)' : (faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open') + ': click if this is not a face'}"></canvas>`).join('')}</div>` : ''}`;
+  $('#vinfo').querySelectorAll('canvas[data-fi]').forEach(cv => cv.onclick = () => { toggleNotFace(it, +cv.dataset.fi); renderInfo(); refreshCaps(); });
   $('#vinfo').querySelectorAll('[data-vs]').forEach(b => b.onclick = () => { const n = +b.dataset.vs; setStars(it.stars === n ? 0 : n, [it]); renderInfo(); });
   $('#vinfo').querySelectorAll('[data-vf]').forEach(b => b.onclick = () => { const f = +b.dataset.vf; setFlag(it.flag === f ? 0 : f, [it]); renderInfo(); refreshCaps(); });
   if (faces.length) loadImg(previewUrl(it)).then(im => $('#vinfo').querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi], 0.15))).catch(() => {});

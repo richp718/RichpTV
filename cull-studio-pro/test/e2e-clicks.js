@@ -70,6 +70,27 @@ const ok = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if 
   await w.keyboard.press('c'); await w.waitForTimeout(600);
   const cmp = await viewerOpen();
   await w.locator('#vBack').click(); await w.waitForTimeout(300); ok('Back works from Compare too', cmp && !(await viewerOpen()));
+  // 8. Back button must not sit in a window-drag region (Windows swallows clicks there)
+  await w.locator('#cells .card[data-i="3"] .im').dblclick(); await w.waitForTimeout(400);
+  const region = await w.evaluate(() => getComputedStyle(document.querySelector('#vBack')).getPropertyValue('-webkit-app-region') || getComputedStyle(document.querySelector('#vBack')).webkitAppRegion);
+  ok('Back button is outside the window-drag area (app-region: ' + region + ')', region === 'no-drag');
+  await w.keyboard.press('Escape');
+  // 9. "Not a face" in the large view
+  const fi = await w.evaluate(() => { const S = window.__cull.S; return S.view.findIndex(i => i.a && i.a.faces && i.a.faces.length === 1 && i.a.faces[0].sm > 0.3); });
+  await w.evaluate(i => window.__cull.setCur ? window.__cull.setCur(i) : null, fi);
+  await w.locator('#vList').click(); await w.waitForTimeout(200); await w.locator('#vGrid').click(); await w.waitForTimeout(300);
+  await w.evaluate(i => { document.querySelector('#gridwrap').scrollTop = 0; }, fi);
+  const before = await w.evaluate(i => { const it = window.__cull.S.view[i]; return { why: it.reasons.map(r => r.t).join('; '), id: it.id }; }, fi);
+  await w.evaluate(i => { const S = window.__cull.S; S.cur = i; }, fi);
+  await w.keyboard.press('Enter'); await w.waitForTimeout(700);
+  await w.locator('#vinfo canvas[data-fi="0"]').click(); await w.waitForTimeout(400);
+  const after = await w.evaluate(id => { const it = window.__cull.S.byId.get(id); return { nf: it.a.faces[0].nf, why: it.reasons.map(r => r.t).join('; ') }; }, before.id);
+  await w.screenshot({ path: path.join(outDir, 'notaface.png') });
+  ok('clicking a face marks it "not a face" and re-scores (' + before.why + ' -> ' + after.why + ')', after.nf === 1 && before.why !== after.why);
+  await w.locator('#vinfo canvas[data-fi="0"]').click(); await w.waitForTimeout(300);
+  const back = await w.evaluate(id => { const it = window.__cull.S.byId.get(id); return { nf: it.a.faces[0].nf, why: it.reasons.map(r => r.t).join('; ') }; }, before.id);
+  ok('clicking again counts it as a face again', !back.nf && back.why === before.why);
+  await w.keyboard.press('Escape');
   ok('no page errors', errs.length === 0); if (errs.length) console.log(errs);
   await app.close();
 })().catch(e => { console.error(e); process.exit(1); });

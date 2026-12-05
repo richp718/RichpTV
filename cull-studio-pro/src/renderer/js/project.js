@@ -165,7 +165,11 @@ export async function rescan(quiet) {
   }
   let missing = 0;
   for (const it of S.items) if (!seen.has(it.id)) { if (!it.missing) missing++; it.missing = true; }
-  if (added || missing) markDirty();
+  // Photos analysed before the face double-check (analysis v3) are looked at again if they had faces.
+  let recheck = 0;
+  for (const it of S.items) if (it.a && (it.a.v || 0) < 3 && it.a.faces && it.a.faces.length) { it.a = null; recheck++; }
+  if (added || missing || recheck) markDirty();
+  if (recheck) toast(`Checking faces again in ${recheck} photo${recheck === 1 ? '' : 's'} (improved face detection)`);
   refresh();
   if (!quiet) toast(`${added} new photo${added === 1 ? '' : 's'} found${missing ? `, ${missing} missing from disk` : ''}`);
   analyse(S.items);

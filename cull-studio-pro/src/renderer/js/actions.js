@@ -1,6 +1,6 @@
 // Culling actions, undo/redo, scoring and the filtered view.
 import { S, emit, toast, displayName } from './state.js';
-import { scoreProject } from './engine.mjs';
+import { scoreProject, realFaces } from './engine.mjs';
 import { getProfile } from './profiles.mjs';
 
 const api = window.api;
@@ -95,6 +95,13 @@ export function setFlag(v, list = targets()) {
   if (list.length > 1 && n) toast(`${v === 1 ? 'Picked' : v === -1 ? 'Rejected' : 'Cleared'} ${n} photos`);
   return n;
 }
+// "Not a face": the photographer overrides a wrong face detection; the photo is scored again.
+export function toggleNotFace(it, i) {
+  const f = it.a && it.a.faces && it.a.faces[i]; if (!f) return;
+  if (f.nf) delete f.nf; else f.nf = 1;
+  markDirty(); rescore(); emit('items', [it.id]);
+  toast(f.nf ? 'Marked as not a face. The photo was scored again (click it again to undo).' : 'Counted as a face again');
+}
 export function setStars(n, list = targets()) { return change(list, it => { it.stars = it.stars === n && list.length === 1 && n > 0 ? 0 : n; }); }
 export function setLabel(l, list = targets()) { const same = list.every(it => it.label === l); return change(list, it => { it.label = same ? null : l; }); }
 export function acceptRecs(list) {
@@ -114,7 +121,7 @@ const CAT = {
   all: () => true,
   review: it => it.a && it.rec && it.flagSource !== 'user',
   dups: it => it.g > 0,
-  faces: it => it.a && it.a.faces && it.a.faces.length > 0,
+  faces: it => realFaces(it.a).length > 0,
   blur: it => it.issues && (it.issues.blurry || it.issues.motion),
   closed: it => it.issues && (it.issues.closed || it.issues.half),
   exposure: it => it.issues && (it.issues.over || it.issues.under),

@@ -374,3 +374,15 @@ table.t th { color: var(--dim); font-weight: 500; }
 .vtop .vclose { width: 40px; height: 40px; border-radius: 9px; border: 1px solid var(--line); background: transparent; display: grid; place-items: center; margin-left: 4px; }
 .vtop .vclose:hover { background: var(--rej); border-color: var(--rej); color: #fff; }
 .vtop .vclose svg { width: 20px; height: 20px; }
+
+/* "Not a face" */
+.faces figure { cursor: pointer; }
+.faces figure:hover canvas { border-color: #6b6d75; }
+.faces figure.nf canvas, .vinfo .fc canvas.nf { opacity: .35; filter: grayscale(1); border-color: #4b4d55; border-style: dashed; }
+.faces figure.nf { text-decoration: line-through; }
+.vinfo .fc canvas { cursor: pointer; }
+.vinfo .fc canvas:hover { border-color: #9ca3af; }
+
+/* Overlays cover the title bar. On Windows the title bar's drag area would otherwise swallow
+   clicks on buttons drawn over it (the viewer's Back button), so overlays opt out of it. */
+.viewer, .viewer *, .modal, .modal *, .toast { -webkit-app-region: no-drag; }
