@@ -96,27 +96,28 @@ const BIG_EDGE = 1600, BIG = new Map(), bigQ = new Set(); let bigBusy = 0;
 // portrait photo in a landscape card needs its short edge (2/3 of the long edge) to cover the width.
 function needPx() { const g = geom(); return g.cw * (window.devicePixelRatio || 1) * 1.5; }
 const bigKey = it => `${S.project.id}|${it.id}|${it.tv || 0}`;
-async function makeBig(it, pid) {
-  const url = `csp://cache/${pid}/big/${it.id}.jpg?v=${it.tv || 0}`;
-  const have = await fetch(url, { cache: 'no-store' }).catch(() => null);
-  if (have && have.ok) return url;
-  const r = await fetch(previewUrl(it)); if (!r.ok) throw new Error('preview ' + r.status);
-  const bm = await createImageBitmap(await r.blob());
-  const k = Math.min(1, BIG_EDGE / Math.max(bm.width, bm.height));
-  // Halve in steps for a clean downscale from 24–45 MP previews
-  let src = bm, w = bm.width, h = bm.height;
-  while (w * k < w / 2) {
-    const c = new OffscreenCanvas(Math.round(w / 2), Math.round(h / 2)), x = c.getContext('2d');
-    x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); src = c; w = c.width; h = c.height;
+// One background worker does the decoding and resizing, one photo at a time.
+let bigWorker = null, bigSeq = 0, quietUntil = 0, quietTimer = 0;
+const bigWait = new Map();
+function makeBig(it, pid) {
+  if (!bigWorker) {
+    bigWorker = new Worker(new URL('./bigthumb.worker.js', import.meta.url));
+    bigWorker.onmessage = e => { const w = bigWait.get(e.data.id); if (!w) return; bigWait.delete(e.data.id); e.data.url ? w.res(e.data.url) : w.rej(new Error(e.data.error)); };
   }
-  const c = new OffscreenCanvas(Math.round(bm.width * k), Math.round(bm.height * k)), x = c.getContext('2d');
-  x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); bm.close();
-  const put = await fetch(url, { method: 'PUT', body: await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 }) });
-  if (!put.ok) throw new Error('cache write');
-  return url;
+  const id = ++bigSeq;
+  return new Promise((res, rej) => {
+    bigWait.set(id, { res, rej });
+    bigWorker.postMessage({ id, src: new URL(previewUrl(it), location.href).href, dst: `csp://cache/${pid}/big/${it.id}.jpg?v=${it.tv || 0}`, edge: BIG_EDGE });
+  });
+}
+// While the grid is being scrolled or resized, wait; start once it has been still for a moment.
+export function gridBusy(ms = 350) {
+  quietUntil = performance.now() + ms;
+  clearTimeout(quietTimer); quietTimer = setTimeout(pumpBig, ms + 20);
 }
 function pumpBig() {
-  while (bigBusy < 2 && bigQ.size) {
+  if (performance.now() < quietUntil) return;
+  while (bigBusy < 1 && bigQ.size) {
     // only work on cards that are still on screen
     const shown = new Map(); for (const [i, el] of els) { const it = S.view[i]; if (it && S.project) shown.set(bigKey(it), [it, el]); }
     let k = null; for (const q of bigQ) { bigQ.delete(q); if (shown.has(q) && !BIG.has(q)) { k = q; break; } }
@@ -152,6 +153,12 @@ function drawGrid(full) {
 }
 function repaintIds(ids) {
   for (const id of ids) { const i = idx.get(id); const el = i != null && els.get(i); if (el) paint(el, i); }
+}
+// Grid size slider: move and resize the cards that exist instead of rebuilding them on every step.
+let sizeRaf = 0;
+export function resizeGrid() {
+  gridBusy();
+  if (!sizeRaf) sizeRaf = requestAnimationFrame(() => { sizeRaf = 0; drawGrid(false); });
 }
 export function renderGrid() {
   idx = new Map(S.view.map((it, i) => [it.id, i]));
@@ -357,7 +364,7 @@ export function renderPhotoPanel() {
 // ---------- wiring ----------
 export function initView() {
   const wrap = $('#gridwrap');
-  wrap.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawGrid(false); }); });
+  wrap.addEventListener('scroll', () => { gridBusy(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawGrid(false); }); });
   new ResizeObserver(() => drawGrid(false)).observe(wrap);
   $('#cells').addEventListener('click', e => {
     const el = e.target.closest('[data-i]'); if (!el) return;

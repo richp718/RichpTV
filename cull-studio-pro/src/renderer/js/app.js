@@ -1,7 +1,7 @@
 // Boot, navigation and keyboard.
 import { S, $, $$, on, emit, toast } from './state.js';
 import { save, rescore, refresh, setFlag, setStars, setLabel, acceptRecs, undo, redo, current, targets, clearAiFlags, computeView } from './actions.js';
-import { initView, renderGrid, renderSide, renderStatus, renderRight, renderHw, setCur, gridCols } from './view.js';
+import { initView, renderGrid, resizeGrid, renderSide, renderStatus, renderRight, renderHw, setCur, gridCols } from './view.js';
 import { openLoupe, openCompare, closeViewer, viewerKey, V } from './viewer.js';
 import { renderProjects, renderProfiles, renderSettings, renderHelp, renderExport } from './pages.js';
 import { openProject, newProject, createProject, rescan, analyse, startWorkers } from './project.js';
@@ -126,7 +126,7 @@ async function boot() {
   S.stack = S.settings.stack !== false; $('#vStack').classList.toggle('on', S.stack);
   $('#vStack').onclick = () => { S.stack = !S.stack; S.openStacks.clear(); $('#vStack').classList.toggle('on', S.stack); api.settings.set({ stack: S.stack }); refresh(); };
   $('#vList').onclick = () => setLayout('list');
-  $('#tSize').oninput = e => { S.size = +e.target.value; renderGrid(); };
+  $('#tSize').oninput = e => { S.size = +e.target.value; resizeGrid(); };
   $('#sort').onchange = e => { S.sort = e.target.value; refresh(); };
   $('#filter').onchange = e => { S.filter = e.target.value; refresh(); };
   $('#searchBtn').onclick = () => { $('#searchBox').classList.toggle('open'); if ($('#searchBox').classList.contains('open')) $('#search').focus(); else { $('#search').value = ''; S.search = ''; refresh(); } };
