@@ -66,7 +66,8 @@ function swapLater(src, dst, { run = true, wait = false } = {}) {
   // /s keeps the inner quotes, so paths with spaces or brackets survive cmd's parsing.
   const line = `/d /s /c ""${script}" "${src}" "${dst}"${run ? '' : ' norun'}"`;
   const child = spawn(process.env.ComSpec || 'cmd.exe', [line], { detached: !wait, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
-  if (wait) return new Promise(res => child.on('exit', code => res(code)));
+  if (wait) return new Promise(res => { child.on('error', e => res('spawn error: ' + e.message)); child.on('exit', code => res(code)); });
+  child.on('error', () => {});
   child.unref();
   return Promise.resolve(null);
 }
