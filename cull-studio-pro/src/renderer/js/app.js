@@ -82,6 +82,7 @@ function onKey(e) {
     case 'reject': if (setFlag(-1) && current() && current().flag) adv(); return;
     case 'unflag': return setFlag(0);
     case 'loupe': return openLoupe();
+    case 'enter': return openLoupe();
     case 'compare': return openCompare();
     case 'grid': return setLayout(S.layout === 'grid' ? 'list' : 'grid');
     case 'accept': return acceptRecs(targets());

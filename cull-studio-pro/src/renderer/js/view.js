@@ -30,7 +30,7 @@ function geom() {
 }
 export const gridCols = () => geom().cols;
 
-function starHtml(n) { let s = ''; for (let i = 1; i <= 5; i++) s += `<i class="${i <= n ? 'on' : ''}">★</i>`; return s; }
+function starHtml(n) { let s = ''; for (let i = 1; i <= 5; i++) s += `<i class="${i <= n ? 'on' : ''}" data-star="${i}" title="${i} star${i > 1 ? 's' : ''} (click again to clear)">★</i>`; return s; }
 function tagsHtml(it) {
   const t = [];
   if (it.err) t.push(`<span class="t-err">${it.missing ? 'Missing' : 'Unreadable'}</span>`);
@@ -50,7 +50,7 @@ function cardHtml(it, i) {
   const rec = showRec() && it.rec ? `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
-  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}</div>
+  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
   <div class="ft"><div class="stars">${starHtml(it.stars)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
 }
 function rowHtml(it) {
@@ -58,7 +58,7 @@ function rowHtml(it) {
   const dec = it.flag === 1 ? '<span class="pill k">Pick</span>' : it.flag === -1 ? '<span class="pill r">Reject</span>' : '<span class="pill n">—</span>';
   const rec = showRec() && it.rec ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">${it.rec}</span>` : '';
   return `<div class="th" style="${url ? `background-image:url('${url}')` : ''}"></div><div class="c">${esc(displayName(it))}</div><div class="c">${fmtTime(it.capture)}</div>
-    <div class="c">${esc(it.meta && it.meta.camera || '—')}</div><div class="num">${showRec() && it.score != null ? it.score : '—'}</div><div style="color:var(--gold)">${'★'.repeat(it.stars) || '<span style="color:var(--dim)">—</span>'}</div><div>${dec}</div><div>${rec}</div><div class="c" style="font-size:13px;color:var(--dim)">${tagsHtml(it).replace(/<[^>]+>/g, ' ').trim() || (it.reasons && it.reasons[0] ? esc(it.reasons[0].t) : '')}</div>`;
+    <div class="c">${esc(it.meta && it.meta.camera || '—')}</div><div class="num">${showRec() && it.score != null ? it.score : '—'}</div><div class="stars rowstars">${starHtml(it.stars)}</div><div>${dec}</div><div>${rec}</div><div class="c" style="font-size:13px;color:var(--dim)">${tagsHtml(it).replace(/<[^>]+>/g, ' ').trim() || (it.reasons && it.reasons[0] ? esc(it.reasons[0].t) : '')}</div>`;
 }
 function place(el, i, g) {
   const r = Math.floor(i / g.cols), c = i % g.cols;
@@ -66,12 +66,18 @@ function place(el, i, g) {
     ? `top:${g.top + r * g.rowH}px;height:${g.ch}px`
     : `left:${c * (g.cw + GAP)}px;top:${g.top + r * g.rowH}px;width:${g.cw}px;height:${g.ch}px`;
 }
+function classOf(it, i) {
+  return S.layout === 'list' ? 'row' + (i === S.cur ? ' cur' : '') + (S.sel.has(it.id) ? ' sel' : '')
+    : 'card' + (i === S.cur ? ' cur' : '') + (S.sel.has(it.id) ? ' sel' : '') + (it.flag === -1 ? ' rj' : '');
+}
 function paint(el, i) {
   const it = S.view[i];
   el.dataset.i = i;
-  if (S.layout === 'list') { el.className = 'row' + (i === S.cur ? ' cur' : ''); el.innerHTML = rowHtml(it); }
-  else { el.className = 'card' + (i === S.cur ? ' cur' : '') + (S.sel.has(it.id) ? ' sel' : '') + (it.flag === -1 ? ' rj' : ''); el.innerHTML = cardHtml(it, i); }
+  el.className = classOf(it, i);
+  el.innerHTML = S.layout === 'list' ? rowHtml(it) : cardHtml(it, i);
 }
+// Selection changes only touch classes, so the element under the mouse survives a double-click.
+function paintSel(el, i) { if (S.view[i]) el.className = classOf(S.view[i], i); }
 function drawGrid(full) {
   const wrap = $('#gridwrap'), cells = $('#cells');
   const g = geom();
@@ -112,9 +118,9 @@ export function setCur(i, opts = {}) {
   i = Math.max(0, Math.min(S.view.length - 1, i));
   const old = S.cur; S.cur = i;
   if (!opts.keepSel) S.sel.clear();
-  const o = els.get(old); o && paint(o, old);
-  const n = els.get(i); n && paint(n, i);
-  if (opts.keepSel) for (const [k, el] of els) paint(el, k);
+  const o = els.get(old); o && paintSel(o, old);
+  const n = els.get(i); n && paintSel(n, i);
+  for (const [k, el] of els) paintSel(el, k);
   if (opts.scroll !== false) scrollTo(i);
   emit('cur');
 }
@@ -297,6 +303,16 @@ export function initView() {
   $('#cells').addEventListener('click', e => {
     const el = e.target.closest('[data-i]'); if (!el) return;
     const i = +el.dataset.i, it = S.view[i];
+    const star = e.target.closest('[data-star]');
+    if (star) {
+      e.stopPropagation();
+      const n = +star.dataset.star;
+      const list = S.sel.has(it.id) && S.sel.size > 1 ? [...S.sel].map(id => S.project.items.find(x => x.id === id)).filter(Boolean) : [it];
+      if (!S.sel.has(it.id)) setCur(i, { scroll: false });
+      setStars(it.stars === n ? 0 : n, list);
+      return;
+    }
+    if (e.target.closest('[data-open]')) { setCur(i, { scroll: false }); emit('loupe'); return; }
     if (e.ctrlKey || e.metaKey) { S.sel.size === 0 && current() && S.sel.add(current().id); S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id); setCur(i, { keepSel: true, scroll: false }); }
     else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
     else setCur(i, { scroll: false });

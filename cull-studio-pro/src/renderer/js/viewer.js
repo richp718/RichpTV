@@ -168,8 +168,11 @@ function renderInfo() {
   const t = eyeThreshold(S.settings.sensitivity);
   const faces = a && a.faces ? a.faces.slice(0, 8) : [];
   $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">AI: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
-    <span style="color:var(--gold)">${'★'.repeat(it.stars)}</span>${it.flag ? `<span class="pill ${it.flag === 1 ? 'k' : 'r'}">${it.flag === 1 ? 'Picked' : 'Rejected'}</span>` : ''}
+    <span class="vstars">${[1, 2, 3, 4, 5].map(n => `<i data-vs="${n}" class="${n <= it.stars ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''}">★</i>`).join('')}</span>
+    <button class="vbtn k ${it.flag === 1 ? 'on' : ''}" data-vf="1" title="Pick (P)">✓ Pick</button><button class="vbtn r ${it.flag === -1 ? 'on' : ''}" data-vf="-1" title="Reject (X)">✕ Reject</button>
     <span class="grow"></span>${faces.length ? `<span>Faces</span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${faceEyes(f, t).closed ? 'closed' : ''}" title="${faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open'}"></canvas>`).join('')}</div>` : ''}`;
+  $('#vinfo').querySelectorAll('[data-vs]').forEach(b => b.onclick = () => { const n = +b.dataset.vs; setStars(it.stars === n ? 0 : n, [it]); renderInfo(); });
+  $('#vinfo').querySelectorAll('[data-vf]').forEach(b => b.onclick = () => { const f = +b.dataset.vf; setFlag(it.flag === f ? 0 : f, [it]); renderInfo(); refreshCaps(); });
   if (faces.length) loadImg(previewUrl(it)).then(im => $('#vinfo').querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi], 0.15))).catch(() => {});
 }
 function renderFilm() {

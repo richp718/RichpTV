@@ -113,11 +113,12 @@ A RAW with no usable embedded preview is reported as an error; the app does not 
 | Key | Action |
 |---|---|
 | P / X / U | Pick / Reject / Unflag |
-| 1–5, 0 | Star rating, clear rating |
+| 1–5, 0 | Star rating, clear rating (or click the stars under any photo, or in the large view) |
 | 6–9 | Red, Yellow, Green, Blue label |
 | A | Accept the recommendation |
 | ← → | Previous / next photo |
-| Space / Z | Loupe / zoom |
+| Space or Enter, or double-click a photo | View large (loupe) |
+| Z | Zoom (fit, 50 %, 100 %, 200 %) |
 | C | Compare |
 | G | Grid |
 | N | Next group |
