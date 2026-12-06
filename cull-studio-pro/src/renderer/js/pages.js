@@ -299,8 +299,9 @@ export function openExportWindow() {
   modal(`<h3 id="eTitle"></h3>
     <p class="note">Your original photos are never changed, moved or deleted.</p>
     ${maybeN ? `<label class="chk"><input type="checkbox" id="eMaybe"> Include the ${fmtN(maybeN)} Maybe photo${maybeN === 1 ? '' : 's'}</label>` : ''}
-    <div class="xopt"><div><b>Copy to a folder</b><span>Copies the selected photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span></div><button class="btn gold" id="eCopy">Choose folder…</button></div>
-    <div class="xopt"><div><b>Lightroom Classic</b><span>Writes ratings and colour labels into .xmp sidecars beside your RAW files: selected = ${esc(S.settings.xmp.pickLabel || 'green')} label, not selected = ${S.settings.xmp.rejectMode === 'none' ? 'nothing' : esc(S.settings.xmp.rejectLabel || 'red') + ' label'}. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
+    <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies the selected photos (RAW and JPEG together, with their star ratings and colour labels) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
+    <div class="xopt"><div><b>Copy to a folder</b><span>Copies the selected photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span></div><button class="btn" id="eCopy">Choose folder…</button></div>
+    <div class="xopt"><div><b>Photos already in Lightroom</b><span>Writes ratings and colour labels into .xmp sidecars beside your RAW files: selected = ${esc(S.settings.xmp.pickLabel || 'green')} label, not selected = ${S.settings.xmp.rejectMode === 'none' ? 'nothing' : esc(S.settings.xmp.rejectLabel || 'red') + ' label'}. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
     <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of every photo with its decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
     <div id="eOut"></div>
     <div class="acts"><button class="btn" id="eMore">More export options</button><button class="btn" id="eClose">Close</button></div>`, (b, close) => {
@@ -329,6 +330,26 @@ export function openExportWindow() {
       const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && it.flag === 0 && it.maybe ? 1 : effFlag(it) })), S.settings.xmp);
       logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (Ctrl+A), then Metadata › Read Metadata from Files.</p>`;
+    };
+    const where = b.querySelector('#eLrWhere');
+    const showWhere = async () => {
+      const f = await api.lr.find();
+      where.innerHTML = (f.exe ? '' : `Lightroom Classic was not found on this computer. <a href="#" id="eLrFind">Show me where it is</a>. `) + `Photos go into a new folder inside ${esc(f.base)} <a href="#" id="eLrDir">Change</a>`;
+      const fl = where.querySelector('#eLrFind'); if (fl) fl.onclick = async ev => { ev.preventDefault(); if (await api.lr.pick()) showWhere(); };
+      where.querySelector('#eLrDir').onclick = async ev => { ev.preventDefault(); const r = await api.pickFolder({ title: 'Where should photos for Lightroom go?', defaultPath: f.base }); if (r) { S.settings = await api.settings.set({ lrDir: r[0] }); showWhere(); } };
+      return f;
+    };
+    showWhere();
+    b.querySelector('#eSend').onclick = async () => {
+      const list = sel(); if (!list.length) return toast('Nothing selected yet');
+      const f = await api.lr.find();
+      if (!f.exe && !await api.lr.pick()) return;
+      progress();
+      const r = await api.lr.send(list.map(it => ({ ...wire(it), flag: 1 })), { album: S.project.name, xmpMap: S.settings.xmp });
+      logActivity('lr', 'Sent to Lightroom Classic', `${fmtN(r.copied)} photos · ${S.project.name}`);
+      out.innerHTML = `<p class="${r.errors.length || !r.opened ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.${r.opened ? ' Lightroom Classic is opening: in its Import window, check the photos and click <b>Import</b>.' : r.copied ? ` Lightroom could not be started${r.openError ? ' (' + esc(r.openError) + ')' : ''}: in Lightroom, use File › Import and choose this folder.` : ''}</p>
+        <p class="note">Tip: in Lightroom's Import window, "Add" keeps the photos in this folder. Ratings and labels come in with them.</p><button class="btn" id="eShow">Open the folder</button>`;
+      out.querySelector('#eShow').onclick = () => api.shell.open(r.dest);
     };
     b.querySelector('#eCsv').onclick = () => { close(); emit('page', 'export'); setTimeout(() => { const x = document.getElementById('rGo'); x && x.scrollIntoView({ block: 'center' }); }, 100); };
   });

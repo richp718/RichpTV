@@ -5,7 +5,7 @@ const path = require('path');
 
 let base, settingsFile, projDir;
 const DEFAULT_SETTINGS = {
-  importDir: '', exportDir: '', cacheDir: '', cacheLimitMB: 4096,
+  importDir: '', exportDir: '', lrPath: '', lrDir: '', cacheDir: '', cacheLimitMB: 4096,
   gpu: true, threads: 0, sensitivity: 50, defaultProfile: 'wedding',
   theme: 'dark', autosave: true, autosaveSec: 5, smallFaces: true,
   autoUpdate: true, accent: 'violet', activity: [], stack: true, albumSort: 'opened', albumView: 'grid', shortcuts: {}, xmp: { pickLabel: 'green', rejectMode: 'label', rejectLabel: 'red' },

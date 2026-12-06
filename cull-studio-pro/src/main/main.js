@@ -8,6 +8,7 @@ const store = require('./store');
 const exporter = require('./exporter');
 const license = require('./license');
 const updater = require('./updater');
+const lightroom = require('./lightroom');
 
 // WebGL is needed by the face model even in CPU mode. On PCs without a usable GPU
 // Chromium may fall back to its software renderer; this switch allows that.
@@ -83,6 +84,8 @@ async function handle(req) {
   return notFound();
 }
 
+function lrBase() { const s = store.getSettings(); return s.lrDir || path.join(app.getPath('pictures'), 'Cull Studio Pro'); }
+
 function createWindow() {
   const s = store.getSettings();
   win = new BrowserWindow({
@@ -128,6 +131,25 @@ function registerIpc() {
   ipcMain.handle('dialog:folder', async (e, opts = {}) => {
     const r = await dialog.showOpenDialog(win, { title: opts.title || 'Choose folder', defaultPath: opts.defaultPath || undefined, properties: ['openDirectory', 'createDirectory', ...(opts.multi ? ['multiSelections'] : [])] });
     return r.canceled ? null : r.filePaths;
+  });
+  // Send to Lightroom Classic: copy the photos (with rating/label sidecars) into a new folder, then
+  // start Lightroom Classic with that folder so its Import window opens on them.
+  ipcMain.handle('lr:find', async () => ({ exe: await lightroom.find(store.getSettings().lrPath), base: lrBase() }));
+  ipcMain.handle('lr:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Where is Lightroom Classic? (Lightroom.exe)', defaultPath: process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Adobe') : undefined, filters: process.platform === 'win32' ? [{ name: 'Lightroom Classic', extensions: ['exe'] }] : [], properties: ['openFile'] });
+    if (r.canceled) return null;
+    store.setSettings({ lrPath: r.filePaths[0] });
+    return r.filePaths[0];
+  });
+  ipcMain.handle('lr:send', async (e, items, opts) => {
+    const safe = String(opts.album || 'Album').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Album';
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    const dest = path.join(lrBase(), `${safe} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`);
+    const r = await exporter.copyItems(items, { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: opts.xmpMap }, progress('export:progress'));
+    const exe = await lightroom.find(store.getSettings().lrPath);
+    let opened = false, openError = null;
+    if (exe && r.copied) { try { await lightroom.open(exe, dest); opened = true; } catch (err) { openError = err.message; } }
+    return { ...r, dest, exe, opened, openError };
   });
   ipcMain.handle('dialog:save', async (e, opts = {}) => {
     const r = await dialog.showSaveDialog(win, { title: opts.title, defaultPath: opts.defaultPath, filters: opts.filters });

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   exportXmp: (items, map) => inv('export:xmp', items, map),
   exportCopy: (items, opts) => inv('export:copy', items, opts),
   exportCsv: (file, header, rows) => inv('export:csv', file, header, rows),
+  lr: { find: () => inv('lr:find'), pick: () => inv('lr:pick'), send: (items, opts) => inv('lr:send', items, opts) },
   onExportProgress: cb => { ipcRenderer.removeAllListeners('export:progress'); ipcRenderer.on('export:progress', (e, n, t) => cb(n, t)); },
   update: { check: () => inv('update:check'), download: () => inv('update:download'), install: () => inv('update:install'), status: () => inv('update:status'), onStatus: cb => ipcRenderer.on('update:status', (e, s) => cb(s)) }
 });

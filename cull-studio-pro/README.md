@@ -70,6 +70,12 @@ workflow by hand with *publish* ticked.
    - Search, sort and filters.
    - Undo and redo.
 5. **Export.**
+   - **Send to Lightroom Classic:** copies the selected photos (RAW+JPEG together, each RAW with an
+     .xmp sidecar holding its rating and label) into a new folder named after the album and date
+     (default `Pictures\Cull Studio Pro`), then starts Lightroom Classic with that folder so its
+     Import window opens on it. Lightroom is found through the Windows App Paths registry key or the
+     usual install folders, or you point to Lightroom.exe once. There is no plug-in and no catalog
+     access: you click Import in Lightroom.
    - XMP sidecars: Pick → 5★/Green, Reject → red label. The mapping is configurable.
    - Copy the selected photos to a folder.
    - CSV report.
@@ -194,7 +200,11 @@ not been measured**.
   on RAW files.
   - Lightroom reads sidecars only for RAW files. For JPEG, TIFF and PNG it reads metadata
     embedded in the file, which this app deliberately does not modify.
-  - There is no direct Lightroom plug-in or catalog integration.
+  - There is no Lightroom plug-in or catalog integration. "Send to Lightroom Classic" starts
+    Lightroom with a folder; that Lightroom then opens its Import window for it was **not tested**
+    here (tested with a stand-in program that records its arguments).
+  - JPEG-only photos sent to Lightroom carry no rating: Lightroom reads ratings from sidecars only
+    for RAW files.
 - **Not tested on an RTX 3060 or under Windows.** Only the Windows installer build itself was
   produced here.
 - **No closed-eye test photo.** The blink detection is MediaPipe's, but it was not checked
