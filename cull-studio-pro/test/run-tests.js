@@ -139,6 +139,23 @@ async function t(name, fn) { try { await fn(); pass++; console.log('  ok  ', nam
     assert(keeps.length >= 3);
     assert(it.filter(i => (i.reasons || []).some(r => /target/.test(r.t))).every(i => i.score < 75));
   });
+  await t('duplicate sensitivity: higher groups less-similar frames, lower only near-identical ones', () => {
+    const pair = nz => [item(0, A({ hash: '0123456789abcdef' }), emb(41)), item(30e3, A({ hash: 'fedcba9876543210' }), emb(41, nz))];
+    let it = pair(0.65); run(it); assert(!it[0].g, 'cosine 0.83 is not grouped at 50');
+    it = pair(0.65); run(it, 'wedding', { dupSens: 100 }); assert(it[0].g && it[0].g === it[1].g, 'grouped at 100');
+    it = pair(0.5); run(it); assert(it[0].g && it[0].g === it[1].g, 'cosine 0.89 grouped at 50');
+    it = pair(0.5); run(it, 'wedding', { dupSens: 0 }); assert(!it[0].g, 'not grouped at 0');
+  });
+  await t('focus sensitivity: higher calls a slightly soft photo blurry, lower lets it pass', () => {
+    const set = () => [10, 10, 10, 10, 5.5].map((fs, k) => item(k * 1e7, A({ hash: k + 'a1b2c3d4e5f6a7b', faces: [face(fs, fs)] }), emb(50 + k)));
+    let it = set(); run(it, 'wedding', { focusSens: 100 }); assert(it[4].issues.blurry, 'blurry at 100');
+    it = set(); run(it, 'wedding', { focusSens: 0 }); assert(!it[4].issues.blurry, 'fine at 0');
+  });
+  await t('closed-eye sensitivity: half-closed eyes count as closed only when set high', () => {
+    const set = () => [item(0, A({ faces: [face(12, 10, 0.45, 0.45)] }), emb(61)), item(1e7, A({ faces: [face(12, 10)] }), emb(62))];
+    let it = set(); run(it); assert(!it[0].issues.closed, 'open at 50');
+    it = set(); run(it, 'wedding', { eyeSens: 100 }); assert(it[0].issues.closed, 'closed at 100');
+  });
   await t('real-estate brackets are kept whole', () => {
     const it = [0, 1, 2].map(k => item(1000 + k * 1500, A({ hash: 'abcabcabcabcab0' + k, p50: [40, 110, 200][k], p95: [120, 220, 255][k], clipHi: [0, 0.01, 0.2][k] }), emb(70, 0.3)));
     run(it, 'realestate');

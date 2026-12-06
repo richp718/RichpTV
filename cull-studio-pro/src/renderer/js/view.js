@@ -1,6 +1,7 @@
 // Workspace rendering: status strip, sidebar, virtual grid / list, right panel.
 import { S, $, $$, esc, icon, fmtN, pct, fmtDur, fmtTime, fmtShutter, fmtBytes, thumbUrl, previewUrl, displayName, on, emit, toast } from './state.js';
 import { albumSummary, current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
+import { sensOf, stacking } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
 import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
@@ -51,7 +52,7 @@ function cardHtml(it, i) {
   const flag = it.flag === 1 ? `<button class="badge b-flag k ${it.flagSource === 'ai' ? 'ai' : ''}" data-flag="1" title="${it.flagSource === 'ai' ? 'Picked automatically' : 'Picked'}: click to un-pick">${icon('check')}</button>`
     : it.flag === -1 ? `<button class="badge b-flag r ${it.flagSource === 'ai' ? 'ai' : ''}" data-flag="-1" title="${it.flagSource === 'ai' ? 'Rejected automatically' : 'Rejected'}: click to un-reject">${icon('x')}</button>` : '';
   const rec = showRec() && it.rec ? (it.maybe ? `<span class="badge b-rec m" title="Maybe: a borderline keep, worth a quick look">?</span>` : `<span class="badge b-rec ${it.rec === 'keep' ? 'k' : 'r'}" title="Recommendation: ${it.rec} (${Math.round(it.conf * 100)}% clear-cut)">${icon(it.rec === 'keep' ? 'sparkle' : 'x')}</span>`) : '';
-  const stackB = S.stack && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
+  const stackB = stacking() && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
   return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
@@ -214,10 +215,10 @@ export function renderStatus() {
       ? `<div class="big"><div class="ok run" style="--p:${pct(st.analysed, st.total)}%">${icon('pause')}</div><div><h2>Analysis not finished</h2><p>${fmtN(st.analysed)} of ${fmtN(st.total)} photos analysed</p></div><button class="btn gold" id="sResume">${icon('play')}Resume analysis</button></div>`
       : `<div class="big"><div class="ok">${icon('check')}</div><div><h2>${modeOf() === 'manual' ? 'Analysis Complete' : 'AI Culling Complete'}</h2><p>${fmtN(st.analysed)} photos analysed${t ? ' in ' + t : ''}${st.failed ? ` · ${st.failed} unreadable` : ''}</p></div></div>`;
   }
-  const keepN = modeOf() === 'manual' ? st.picks : st.aiKeep, rejN = modeOf() === 'manual' ? st.rejects : st.aiReject;
+  const sm0 = albumSummary(), keepN = sm0.selected, rejN = sm0.rejected; // same counts as the sidebar, panel and export
   el.innerHTML = head
     + statHtml('Selected', '', `${icon('check')}${fmtN(keepN)}`, '')
-    + (modeOf() === 'manual' ? '' : statHtml('Maybe', '', `<span style="color:#93c5fd;display:flex;font-weight:800">?</span>${fmtN(st.maybe)}`))
+    + (modeOf() === 'manual' ? '' : statHtml('Maybe', '', `<span style="color:#93c5fd;display:flex;font-weight:800">?</span>${fmtN(sm0.maybe)}`))
     + statHtml('Not selected', '', `<span style="color:var(--rej);display:flex">${icon('x')}</span>${fmtN(rejN)}`)
     + statHtml('Duplicates', 'copy', `${icon('copy')}${fmtN(st.groups)}`)
     + statHtml('Blurry', '', `<span style="color:var(--blur);display:flex">${icon('focus')}</span>${fmtN(st.blurry)}`)
@@ -280,7 +281,7 @@ function renderProjectPanel() {
     <span class="g">Selected</span><b class="g">${fmtN(sm.selected)} (${pct(sm.selected, st.total)}%)</b>
     ${sm.maybe ? `<span>Maybe</span><b>${fmtN(sm.maybe)}</b>` : ''}
     <span>Not selected</span><b>${fmtN(sm.rejected)} (${pct(sm.rejected, st.total)}%)</b>
-    <span title="Photos you picked, rejected or confirmed yourself">Checked by you</span><b>${fmtN(st.picks + st.rejects)}</b>
+    <span title="Photos you selected or un-selected yourself (the AI's choices don't count)">Checked by you</span><b>${fmtN(S.items.filter(i => i.flag && i.flagSource === 'user').length)}</b>
     <span>Analysed</span><b>${fmtN(st.analysed)}${st.failed ? ` · ${st.failed} failed` : ''}</b>
     <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
   <h4>AI Analysis</h4>
@@ -292,6 +293,9 @@ function renderProjectPanel() {
   <div class="target"><span>Target keeps</span><input type="number" min="0" step="10" id="target" value="${p.target || ''}" placeholder="None"><span class="note">optional</span></div>
   ${S.scoreInfo && S.scoreInfo.targetNote ? `<p class="note">${esc(S.scoreInfo.targetNote)}</p>` : ''}
   <div class="target"><span>Profile</span><div class="dd" style="flex:1"><select id="profSel" style="width:100%;height:40px;font-size:15px">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
+  <h4>Fine-tune</h4>
+  <div class="fine">${SENS.map(([k, l, d]) => `<label>${l}<b data-sv="${k}">${sensOf()[k]}</b><small>${d}</small><input type="range" min="0" max="100" step="5" data-sens="${k}" value="${sensOf()[k]}"></label>`).join('')}
+    <button class="btn" id="sensReset">Back to normal</button></div>
   <button class="btn gold wide" id="expOpen">${icon('export')}Export Selected</button>
   <p class="note" style="margin-top:10px">Send to Lightroom Classic, copy to a folder or write rating files. Originals are never modified.</p>`;
   $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
@@ -300,7 +304,17 @@ function renderProjectPanel() {
   $('#target').onchange = e => { p.target = Math.max(0, parseInt(e.target.value, 10) || 0); markDirty(); rescore(); refresh(); };
   $('#profSel').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); rescore(); refresh(); toast('Profile: ' + e.target.selectedOptions[0].textContent); };
   $('#expOpen').onclick = () => emit('exportWindow');
+  el.querySelectorAll('[data-sens]').forEach(r => {
+    r.oninput = () => { el.querySelector(`[data-sv="${r.dataset.sens}"]`).textContent = r.value; };
+    r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.sens]: +r.value }; markDirty(); rescore(); refresh(); };
+  });
+  $('#sensReset').onclick = () => { delete p.sens; markDirty(); rescore(); refresh(); renderProjectPanel(); toast('Sensitivities back to normal'); };
 }
+const SENS = [
+  ['dup', 'Duplicate sensitivity', 'Higher groups more look-alike shots together; lower groups only near-identical ones.'],
+  ['focus', 'Focus sensitivity', 'Higher calls photos soft sooner; lower forgives slight softness.'],
+  ['eyes', 'Closed-eye sensitivity', 'Higher counts half-closed eyes and blinks as closed.']
+];
 function setMode(mode) {
   const p = S.project; modesOpen = false;
   p.mode = mode; markDirty();
@@ -339,7 +353,7 @@ export function renderPhotoPanel() {
     <div class="note" title="How clear-cut the recommendation is. Derived from distance to the cut-off, not a calibrated probability.">Confidence ${Math.round(it.conf * 100)}%</div>
     <ul>${(it.reasons || []).map(r => `<li class="${r.s > 0 ? 'p' : r.s < 0 ? 'n' : 'z'}">${esc(r.t)}</li>`).join('') || '<li class="z">No notable issues</li>'}</ul></div>` : '';
   const faces = a && a.faces ? a.faces : [];
-  const t = eyeThreshold(S.settings.sensitivity);
+  const t = eyeThreshold(sensOf().eyes);
   el.innerHTML = `<div class="photo"><div class="ttl">${esc(displayName(it))}</div><div class="src ${a && a.src === 'embedded-preview' ? 'emb' : ''}">${srcLine}</div>
   <div class="flagrow"><button class="btn k ${it.flag === 1 ? 'on' : ''}" data-f="1">${icon('check')}Pick</button><button class="btn r ${it.flag === -1 ? 'on' : ''}" data-f="-1">${icon('x')}Reject</button><button class="btn" data-f="0">Clear</button></div>
   <div style="display:flex;justify-content:space-between;align-items:center"><div class="starsel">${[1, 2, 3, 4, 5].map(n => `<button data-s="${n}" class="${n <= it.stars ? 'on' : ''}" aria-label="${n} stars">★</button>`).join('')}</div>

@@ -1,0 +1,81 @@
+// Simple Mode (three steps, nothing else on screen) and Professional Mode (full screen + fine-tune sliders).
+const { _electron: electron } = require('playwright');
+const path = require('path'), fs = require('fs');
+const [shoot, outDir] = [process.argv[2], process.argv[3]];
+fs.mkdirSync(outDir, { recursive: true });
+const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
+const launch = ud => electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: ud } });
+const vis = (w, sel) => w.evaluate(s => { const e = document.querySelector(s); return !!e && e.offsetParent !== null && getComputedStyle(e).display !== 'none'; }, sel);
+(async () => {
+  // An existing user (settings without uiMode) keeps the full screen
+  const old = path.join(outDir, 'old'); fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, 'settings.json'), JSON.stringify({ theme: 'dark', lastProject: null }));
+  let app = await launch(old); let w = await app.firstWindow(); await w.waitForTimeout(1200);
+  ok('existing users start in Pro mode', await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro' && !await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  await app.close();
+
+  const ud = path.join(outDir, 'new');
+  app = await launch(ud); w = await app.firstWindow(); const errs = []; w.on('pageerror', e => errs.push(e.message));
+  await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1200);
+  ok('a new install starts in Simple mode', await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  await w.evaluate(() => window.__cull.showPage('cull')); await w.waitForTimeout(300);
+  ok('step 1 asks to choose photos', /Choose photos/.test(await w.locator('#simplebar').textContent()) && await w.locator('#smNew').isVisible());
+  await w.screenshot({ path: path.join(outDir, 's0-empty.png') });
+  await w.evaluate(d => window.__cull.createProject([d], 'Johnson Wedding'), shoot);
+  await w.waitForTimeout(1500);
+  await w.screenshot({ path: path.join(outDir, 's1-running.png') });
+  for (let t = 0; t < 300; t++) { await w.waitForTimeout(700); if (await w.evaluate(() => { const S = window.__cull.S; return !S.run.active && S.items.length && S.items.every(x => x.a || x.err); })) break; }
+  await w.waitForTimeout(800);
+  ok('albums made in Simple mode are culled automatically', await w.evaluate(() => window.__cull.S.project.mode) === 'auto');
+  ok('left menu and right panel are hidden', !await vis(w, '#side') && !await vis(w, '#right'));
+  ok('sort, filter, compare and the AI Profiles tab are hidden', !await vis(w, '#sort') && !await vis(w, '#cmpBtn') && !await vis(w, '#tabs [data-page=profiles]'));
+  const bar = await w.locator('#simplebar').textContent();
+  ok('step 2 reports the result: ' + bar.match(/Done[^C]*/)?.[0], /Done.*best photos picked/.test(bar));
+  ok('Selected tab is open', await w.evaluate(() => window.__cull.S.cat) === 'selected');
+  const nSel = await w.evaluate(() => window.__cull.S.view.length);
+  const tabN = +(await w.locator('[data-scat=selected] b').textContent()).replace(/\D/g, '');
+  ok(`Selected tab count ${tabN} matches the photos shown (${nSel})`, tabN === nSel && nSel > 0);
+  await w.screenshot({ path: path.join(outDir, 's2-done.png') });
+  await w.locator('[data-scat=rejected]').click(); await w.waitForTimeout(300);
+  ok('Not selected tab shows the others', await w.evaluate(() => window.__cull.S.cat) === 'rejected');
+  await w.locator('[data-scat=selected]').click(); await w.waitForTimeout(200);
+  await w.locator('[data-keep=strict]').click(); await w.waitForTimeout(400);
+  const fewer = +(await w.locator('[data-scat=selected] b').textContent()).replace(/\D/g, '');
+  await w.locator('[data-keep=generous]').click(); await w.waitForTimeout(400);
+  const more = +(await w.locator('[data-scat=selected] b').textContent()).replace(/\D/g, '');
+  ok(`Keep: Fewer ${fewer} ≤ Balanced ${tabN} ≤ More ${more}`, fewer <= tabN && tabN <= more && fewer < more);
+  await w.locator('[data-keep=balanced]').click(); await w.waitForTimeout(300);
+  await w.locator('#smExport').click(); await w.waitForTimeout(400);
+  ok('Export opens the export window with Send to Lightroom', await w.locator('#eSend').isVisible());
+  await w.keyboard.press('Escape'); await w.waitForTimeout(200);
+  // ✓ / ✕ still work on the cards
+  const before = await w.evaluate(() => window.__cull.S.view[0].flag);
+  await w.locator('#cells [data-i="0"] .fb.r').click(); await w.waitForTimeout(300);
+  ok('✕ on a card works in Simple mode', await w.evaluate(id => window.__cull.S.items.find(i => i.id === id).flag, await w.evaluate(() => window.__cull.S.items.find(i => i.flag === -1 && i.flagSource === 'user')?.id)) === -1 && before === 1);
+  // Switch to Pro
+  await w.locator('#uiMode [data-mode=pro]').click(); await w.waitForTimeout(600);
+  ok('Pro shows the left menu, right panel and toolbar', await vis(w, '#side') && await vis(w, '#right') && await vis(w, '#sort'));
+  ok('Pro has the three fine-tune sliders', await w.locator('[data-sens]').count() === 3);
+  const g0 = await w.evaluate(() => new Set(window.__cull.S.items.filter(i => i.g).map(i => i.g)).size);
+  const dupTotal0 = await w.evaluate(() => window.__cull.S.items.filter(i => i.g).length);
+  await w.evaluate(() => { const r = document.querySelector('[data-sens=dup]'); r.value = 100; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); });
+  await w.waitForTimeout(400);
+  const dupTotal1 = await w.evaluate(() => window.__cull.S.items.filter(i => i.g).length);
+  ok(`duplicate sensitivity 100 groups more photos (${dupTotal0} → ${dupTotal1})`, dupTotal1 >= dupTotal0 && await w.evaluate(() => window.__cull.S.project.sens.dup) === 100);
+  await w.evaluate(() => { const r = document.querySelector('[data-sens=focus]'); r.value = 100; r.dispatchEvent(new Event('change')); });
+  await w.waitForTimeout(400);
+  const blur = await w.evaluate(() => window.__cull.S.items.filter(i => i.issues && i.issues.blurry).length);
+  await w.evaluate(() => { const r = document.querySelector('[data-sens=focus]'); r.value = 0; r.dispatchEvent(new Event('change')); });
+  await w.waitForTimeout(400);
+  const blur0 = await w.evaluate(() => window.__cull.S.items.filter(i => i.issues && i.issues.blurry).length);
+  ok(`focus sensitivity changes blurry count (100: ${blur}, 0: ${blur0})`, blur >= blur0 && blur > blur0);
+  await w.evaluate(() => document.querySelector('#rProject').scrollTop = 9999);
+  await w.screenshot({ path: path.join(outDir, 's3-pro.png') });
+  await w.locator('#sensReset').click(); await w.waitForTimeout(300);
+  ok('Back to normal clears them', await w.evaluate(() => !window.__cull.S.project.sens));
+  await w.locator('#uiMode [data-mode=simple]').click(); await w.waitForTimeout(400);
+  ok('back to Simple', await w.evaluate(() => document.documentElement.classList.contains('simple')) && !await vis(w, '#side'));
+  void g0;
+  ok('no page errors', errs.length === 0); if (errs.length) console.log(errs);
+  await app.close();
+})().catch(e => { console.error(e); process.exit(1); });

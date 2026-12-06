@@ -8,7 +8,7 @@ const userData = path.join(outDir, 'userdata');
 fs.mkdirSync(outDir, { recursive: true });
 const hashAll = d => { const h = {}; const walk = p => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.isDirectory()) walk(f); else if (!/\.xmp$/i.test(f)) h[f] = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } }; walk(d); return h; };
 const before = hashAll(shoot);
-const launch = () => electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: userData } });
+const launch = () => electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, CSP_DEFAULT_UI: 'pro', CSP_USER_DATA: userData } });
 const shot = (w, n) => w.screenshot({ path: path.join(outDir, n + '.png') });
 (async () => {
   let app = await launch();

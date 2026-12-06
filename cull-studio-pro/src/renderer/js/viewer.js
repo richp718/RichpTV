@@ -1,6 +1,7 @@
 // Loupe (one photo) and Compare (side by side, synchronised zoom), with a filmstrip.
 import { S, $, esc, icon, thumbUrl, previewUrl, displayName, toast, on } from './state.js';
 import { setFlag, setStars, current, toggleNotFace } from './actions.js';
+import { sensOf } from './actions.js';
 import { setCur, loadImg, drawFace } from './view.js';
 import { eyeThreshold, faceEyes, realFaces } from './engine.mjs';
 
@@ -87,7 +88,7 @@ function drawEyes(p, im) {
   const fs = realFaces(p.it.a);
   if (!box || !fs.length) return;
   const f = fs.reduce((m, x) => ((x.b[2] - x.b[0]) > (m.b[2] - m.b[0]) ? x : m));
-  const closed = faceEyes(f, eyeThreshold(S.settings.sensitivity)).closed;
+  const closed = faceEyes(f, eyeThreshold(sensOf().eyes)).closed;
   const [fc, ec] = box.querySelectorAll('canvas');
   drawFace(fc, im, f, 0.15);
   const e0 = f.e[0], e1 = f.e[1];
@@ -172,7 +173,7 @@ function drawPeak(p) {
 function renderInfo() {
   const p = panes[V.pane]; if (!p) return;
   const it = p.it, a = it.a;
-  const t = eyeThreshold(S.settings.sensitivity);
+  const t = eyeThreshold(sensOf().eyes);
   const faces = a && a.faces ? a.faces.slice(0, 8) : [];
   $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">AI: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
     <span class="vstars">${[1, 2, 3, 4, 5].map(n => `<i data-vs="${n}" class="${n <= it.stars ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''}">★</i>`).join('')}</span>
@@ -240,7 +241,7 @@ function renderKeyFaces(it) {
   const el = $('#vfaces');
   const faces = it && it.a && it.a.faces ? it.a.faces : [];
   if (V.mode !== 'loupe' || !faces.length) { el.hidden = true; el.innerHTML = ''; requestAnimationFrame(() => panes.forEach(apply)); return; }
-  const t = eyeThreshold(S.settings.sensitivity);
+  const t = eyeThreshold(sensOf().eyes);
   const order = faces.map((f, i) => i).sort((a, b) => (faces[b].b[2] - faces[b].b[0]) - (faces[a].b[2] - faces[a].b[0])).slice(0, 12);
   const real = faces.filter(f => !f.nf).length;
   const wasHidden = el.hidden;

@@ -125,13 +125,17 @@ function exposureOf(a, faces) {
 
 /**
  * Score every analysed photo and recommend keep / reject.
- * opts: {preference, target, sensitivity, names}
+ * opts: {preference, target, sensitivity, focusSens, eyeSens, dupSens, names}
  */
 export function scoreProject(items, embs, profile, opts = {}) {
   const pref = PREFS[opts.preference] || PREFS.balanced;
+  // Sensitivities 0–100 (50 = normal). Focus: higher calls photos soft sooner. Eyes: higher calls eyes
+  // closed sooner. Duplicates: higher groups less-similar frames together.
   const sens = opts.sensitivity ?? 50;
-  const blurLimit = pref.blur * (0.75 + sens / 200);
-  const eyeT = eyeThreshold(sens);
+  const focusS = opts.focusSens ?? sens, eyeS = opts.eyeSens ?? sens, dupS = opts.dupSens ?? 50;
+  const blurLimit = pref.blur * (0.75 + focusS / 200);
+  const eyeT = eyeThreshold(eyeS);
+  if (dupS !== 50) profile = { ...profile, simThreshold: clamp(profile.simThreshold - (dupS - 50) * 0.0012, 0.5, 0.99) };
   const done = items.filter(i => i.a && !i.err);
   buildGroups(items, embs, profile);
 

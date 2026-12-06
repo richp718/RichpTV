@@ -185,7 +185,7 @@ export async function newProject() {
 export async function createProject(dirs, name) {
   await save();
   const now = Date.now();
-  const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.mode, preference: S.settings.preference, target: 0, status: 'new', analysisMs: 0 };
+  const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.uiMode === 'simple' ? 'auto' : S.settings.mode, preference: S.settings.preference, target: 0, status: 'new', analysisMs: 0 };
   await api.projects.save(p.id, JSON.stringify({ ...p, items: [] }));
   await openProject(p.id, true);
   logActivity('new', 'Album created', name);

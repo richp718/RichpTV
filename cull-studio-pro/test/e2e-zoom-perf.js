@@ -6,7 +6,7 @@ const [shoot, outDir] = [process.argv[2], process.argv[3]];
 fs.mkdirSync(outDir, { recursive: true });
 const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
 (async () => {
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', '--force-device-scale-factor=1.5'], env: { ...process.env, CSP_USER_DATA: path.join(outDir, 'userdata') } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', '--force-device-scale-factor=1.5'], env: { ...process.env, CSP_DEFAULT_UI: 'pro', CSP_USER_DATA: path.join(outDir, 'userdata') } });
   const w = await app.firstWindow(); const errs = []; w.on('pageerror', e => errs.push(e.message));
   await w.waitForTimeout(1200);
   await w.evaluate(d => window.__cull.createProject([d], 'Zoom'), shoot);

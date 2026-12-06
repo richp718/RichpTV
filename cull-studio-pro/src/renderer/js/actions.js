@@ -63,11 +63,17 @@ export async function logActivity(kind, title, detail) {
 }
 
 // ---------- scoring ----------
+// Per-album sensitivities (0–100, 50 = normal). Focus and eyes start from the Settings value.
+export function sensOf(p = S.project) {
+  const g = S.settings.sensitivity ?? 50, s = (p && p.sens) || {};
+  return { dup: s.dup ?? 50, focus: s.focus ?? g, eyes: s.eyes ?? g };
+}
 export function rescore() {
   if (!S.project) return;
   const prof = activeProfile();
   S.scoreInfo = scoreProject(S.items, S.embs, prof, {
     preference: S.project.preference, target: S.project.target || 0, sensitivity: S.settings.sensitivity,
+    focusSens: sensOf().focus, eyeSens: sensOf().eyes, dupSens: sensOf().dup,
     names: it => displayName(it)
   });
   if (S.project.mode === 'auto' && !S.run.active) applyAi();
@@ -171,6 +177,8 @@ const SORT = {
   conf: (a, b) => (a.conf ?? 2) - (b.conf ?? 2) || byName(a, b),
   group: (a, b) => (a.g - b.g) || (a.gRank - b.gRank)
 };
+// Stacks are a Professional-mode tool; Simple mode shows every photo on its own.
+export const stacking = () => S.stack && S.settings.uiMode !== 'simple';
 export function computeView() {
   const keepId = current() && current().id;
   const q = S.search.trim().toLowerCase();
@@ -179,13 +187,13 @@ export function computeView() {
   let v = S.items.filter(it => cat(it) && fil(it) && (!chip || chip.test(it)) &&
     (!q || it.name.toLowerCase().includes(q) || it.files.some(f => f.path.toLowerCase().includes(q)) || (it.meta && ((it.meta.camera || '') + ' ' + (it.meta.lens || '')).toLowerCase().includes(q))));
   // Stacks: each group of similar shots shows as its best photo, with a badge to open the stack.
-  if (S.stack && S.cat !== 'dups') {
+  if (stacking() && S.cat !== 'dups') {
     const shown = new Map();
     for (const it of v) if (it.g) { const b = shown.get(it.g); if (!b || (it.gRank || 99) < (b.gRank || 99)) shown.set(it.g, it); }
     v = v.filter(it => !it.g || S.openStacks.has(it.g) || shown.get(it.g) === it);
   }
   v.sort(S.cat === 'dups' && S.sort === 'score' ? SORT.group : (SORT[S.sort] || SORT.score));
-  if (S.stack && S.openStacks.size) { // an open stack sits together, right after its best photo
+  if (stacking() && S.openStacks.size) { // an open stack sits together, right after its best photo
     const out = [], seen = new Set();
     for (const it of v) {
       if (seen.has(it)) continue;

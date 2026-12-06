@@ -29,6 +29,8 @@ function getSettings() {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch (e) { s = {}; }
   const out = { ...DEFAULT_SETTINGS, ...s, xmp: { ...DEFAULT_SETTINGS.xmp, ...(s.xmp || {}) } };
+  // Simple / Professional mode: new installs start Simple; people already using the app keep the full screen.
+  if (!s.uiMode) out.uiMode = process.env.CSP_DEFAULT_UI || (Object.keys(s).length ? 'pro' : 'simple'); // the variable is for automated tests
   if (!out.cacheDir) out.cacheDir = path.join(base, 'cache');
   return out;
 }

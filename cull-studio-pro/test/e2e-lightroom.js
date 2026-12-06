@@ -10,7 +10,7 @@ const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('
   fs.writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\n`); fs.chmodSync(fake, 0o755);
   const before = {}; for (const f of fs.readdirSync(shoot)) if (fs.statSync(path.join(shoot, f)).isFile()) before[f] = sha(path.join(shoot, f));
   const ud = path.join(outDir, 'userdata'); fs.mkdirSync(ud, { recursive: true });
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: ud } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_DEFAULT_UI: 'pro', CSP_USER_DATA: ud } });
   const w = await app.firstWindow(); const errs = []; w.on('pageerror', e => errs.push(e.message));
   await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1200);
   await w.evaluate(async ([fake, base]) => { window.__cull.S.settings = await window.api.settings.set({ lrPath: fake, lrDir: base }); }, [fake, path.join(outDir, 'lr')]);

@@ -17,11 +17,12 @@
     <nav class="tabs" id="tabs">
       <button data-page="home" class="on"><svg><use href="#i-home"/></svg>Home</button>
       <button data-page="cull"><svg><use href="#i-binoc"/></svg>Cull</button>
-      <button data-page="profiles"><svg><use href="#i-profile"/></svg>AI Profiles</button>
+      <button data-page="profiles" class="pro-only"><svg><use href="#i-profile"/></svg>AI Profiles</button>
       <button data-page="settings"><svg><use href="#i-gear"/></svg>Settings</button>
       <button data-page="help"><svg><use href="#i-help"/></svg>Help</button>
     </nav>
     <div class="drag"></div>
+    <div class="uimode" id="uiMode" title="Simple: three easy steps. Pro: every control."><button data-mode="simple">Simple</button><button data-mode="pro">Pro</button></div>
     <button class="tprog" id="tProg" hidden></button>
     <button class="updbtn" id="updBtn" hidden></button>
     <div class="winctl">
@@ -54,24 +55,25 @@
 
     <main class="main" id="main">
       <section class="page" id="pg-cull">
-        <div class="status" id="status"></div>
+        <div class="status pro-only" id="status"></div>
+        <div class="simplebar" id="simplebar"></div>
         <div class="toolbar" id="toolbar">
-          <div class="seg"><button id="vGrid" class="on" aria-label="Grid view" title="Grid (G)"><svg><use href="#i-grid"/></svg></button><button id="vList" aria-label="List view" title="List"><svg><use href="#i-list"/></svg></button></div>
-          <div class="seg"><button id="vStack" class="on wide" title="Stacks: show each set of similar shots as its best photo (click the number on a photo to open the stack)"><svg><use href="#i-copy"/></svg><span>Stacks</span></button></div>
+          <div class="seg pro-only"><button id="vGrid" class="on" aria-label="Grid view" title="Grid (G)"><svg><use href="#i-grid"/></svg></button><button id="vList" aria-label="List view" title="List"><svg><use href="#i-list"/></svg></button></div>
+          <div class="seg pro-only"><button id="vStack" class="on wide" title="Stacks: show each set of similar shots as its best photo (click the number on a photo to open the stack)"><svg><use href="#i-copy"/></svg><span>Stacks</span></button></div>
           <label class="size"><svg><use href="#i-small"/></svg><input type="range" id="tSize" min="140" max="420" value="200" aria-label="Thumbnail size"><svg><use href="#i-big"/></svg></label>
-          <div class="dd"><select id="sort" aria-label="Sort">
+          <div class="dd pro-only"><select id="sort" aria-label="Sort">
             <option value="score">Sort: AI Score (High to Low)</option><option value="scoreAsc">Sort: AI Score (Low to High)</option>
             <option value="time">Sort: Capture Time</option><option value="name">Sort: Filename</option><option value="rating">Sort: Rating</option><option value="conf">Sort: Least confident first</option>
           </select></div>
-          <div class="dd"><select id="filter" aria-label="Filter">
-            <option value="all">Filter: All Photos</option><option value="picks">Filter: Picks</option><option value="rejects">Filter: Rejects</option><option value="unflagged">Filter: Unflagged</option>
-            <option value="aikeep">Filter: AI Keep</option><option value="aireject">Filter: AI Reject</option><option value="s1">Filter: 1★ and up</option><option value="s3">Filter: 3★ and up</option><option value="s5">Filter: 5★</option>
+          <div class="dd pro-only"><select id="filter" aria-label="Filter">
+            <option value="all">Filter: All Photos</option><option value="picks">Filter: Selected by you</option><option value="rejects">Filter: Not selected by you</option><option value="unflagged">Filter: Not decided by you</option>
+            <option value="aikeep">Filter: AI selected</option><option value="aireject">Filter: AI not selected</option><option value="s1">Filter: 1★ and up</option><option value="s3">Filter: 3★ and up</option><option value="s5">Filter: 5★</option>
             <option value="red">Filter: Red label</option><option value="yellow">Filter: Yellow label</option><option value="green">Filter: Green label</option><option value="blue">Filter: Blue label</option><option value="purple">Filter: Purple label</option>
           </select></div>
-          <div class="search" id="searchBox"><button id="searchBtn" class="ib" aria-label="Search"><svg><use href="#i-search"/></svg></button><input id="search" placeholder="Filename, camera or lens" aria-label="Search"></div>
+          <div class="search pro-only" id="searchBox"><button id="searchBtn" class="ib" aria-label="Search"><svg><use href="#i-search"/></svg></button><input id="search" placeholder="Filename, camera or lens" aria-label="Search"></div>
           <div class="grow"></div>
-          <button class="ib" id="cmpBtn" title="Compare (C)"><svg><use href="#i-compare"/></svg></button>
-          <div class="menuwrap"><button class="ib" id="moreBtn" aria-label="More actions"><svg><use href="#i-dots"/></svg></button>
+          <button class="ib pro-only" id="cmpBtn" title="Compare (C)"><svg><use href="#i-compare"/></svg></button>
+          <div class="menuwrap pro-only"><button class="ib" id="moreBtn" aria-label="More actions"><svg><use href="#i-dots"/></svg></button>
             <div class="menu" id="moreMenu" hidden>
               <button data-act="accept">Accept AI recommendations for this view</button>
               <button data-act="acceptAll">Accept all AI recommendations</button>
@@ -86,7 +88,7 @@
             </div>
           </div>
         </div>
-        <div class="chips" id="chips" hidden></div>
+        <div class="chips pro-only" id="chips" hidden></div>
         <div class="gridwrap" id="gridwrap"><div class="spacer" id="spacer"></div><div class="cells" id="cells"></div></div>
         <div class="empty" id="empty" hidden></div>
       </section>

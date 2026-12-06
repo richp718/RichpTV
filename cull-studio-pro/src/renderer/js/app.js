@@ -8,6 +8,7 @@ import { openProject, newProject, createProject, rescan, analyse, startWorkers }
 import { DEFAULT_KEYS, comboOf } from './keys.js';
 import { initUpdates } from './update.js';
 import { renderHome, renderTitleProgress } from './home.js';
+import { applyUiMode, renderSimpleBar } from './simple.js';
 
 const api = window.api;
 
@@ -25,7 +26,7 @@ function showPage(page) {
   if (page === 'settings') renderSettings();
   if (page === 'help') renderHelp();
   if (page === 'export') renderExport();
-  if (page === 'cull') { renderGrid(); }
+  if (page === 'cull') { renderGrid(); renderSimpleBar(); }
   renderSide();
 }
 function setCat(cat) {
@@ -109,6 +110,10 @@ async function boot() {
   S.settings = await api.settings.get();
   S.sys = await api.sysInfo();
   applyAccent();
+  applyUiMode();
+  $('#uiMode').querySelectorAll('button').forEach(b => b.onclick = async () => {
+    S.settings = await api.settings.set({ uiMode: b.dataset.mode }); applyUiMode();
+  });
   document.documentElement.classList.toggle('light', S.settings.theme === 'light');
   S.mode = S.settings.mode;
   initView();
@@ -147,8 +152,9 @@ async function boot() {
   document.addEventListener('keydown', onKey);
   on('page', showPage);
   on('cat', setCat);
+  on('layout', () => { if (S.settings.uiMode === 'simple' && S.layout === 'list') setLayout('grid'); showPage(S.page); if (S.project) refresh(); });
   on('loupe', openLoupe);
-  on('project', () => { renderChips(); showPage('cull'); refresh(); });
+  on('project', () => { if (S.settings.uiMode === 'simple') { S.cat = 'selected'; S.chip = null; } renderChips(); showPage('cull'); refresh(); });
   api.win.onState(max => { $('#wMax').innerHTML = max ? '<svg viewBox="0 0 24 24"><rect x="7" y="4" width="13" height="13" rx="1"/><path d="M4 8v12h12"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>'; });
   renderHw(); renderStatus(); renderSide(); renderRight(); renderGrid();
   startWorkers();

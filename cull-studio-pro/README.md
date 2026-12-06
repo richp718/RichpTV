@@ -37,6 +37,19 @@ shows **Update**: click it to download, then **Restart to update**. The portable
 too: it downloads the new exe next to itself, checks its SHA-512, and swaps it in on restart. A release is published only when someone runs the
 workflow by hand with *publish* ticked.
 
+## Simple and Professional mode
+
+A switch in the title bar. Same engine, two screens.
+
+- **Simple:** three steps across the top (Choose photos → Cull automatically → Review & export),
+  tabs for Selected / Maybe / Not selected / All, a Keep: Fewer / Balanced / More choice, and one
+  Export button. No side panels, sorting, filters, stacks or profiles. Albums made in Simple mode
+  are culled automatically. New installs start in Simple; existing installs stay in Pro.
+- **Professional:** the full screen, plus three per-album sliders in the right panel (0–100,
+  50 = normal): **Duplicate sensitivity** (how alike shots must be to group), **Focus
+  sensitivity** (how soon a photo counts as soft) and **Closed-eye sensitivity** (whether
+  half-closed eyes count as closed).
+
 ## Home screen
 
 - Feature cards: AI Culling (new album), Lightroom Export, AI Profiles.

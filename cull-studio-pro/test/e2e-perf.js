@@ -8,7 +8,7 @@ const ROOT = path.join(__dirname, '..');
 const [folder, outDir, killAt] = [process.argv[2], process.argv[3], parseFloat(process.argv[4] || '0')];
 const userData = path.join(outDir, 'userdata');
 fs.mkdirSync(outDir, { recursive: true });
-const launch = () => electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: userData } });
+const launch = () => electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, CSP_DEFAULT_UI: 'pro', CSP_USER_DATA: userData } });
 const log = (...a) => { const s = a.join(' '); console.log(s); fs.appendFileSync(path.join(outDir, 'perf.log'), s + '\n'); };
 async function mem(app) {
   const m = await app.evaluate(({ app }) => app.getAppMetrics().map(p => ({ type: p.type, mb: Math.round(p.memory.workingSetSize / 1024), cpu: Math.round(p.cpu.percentCPUUsage) })));

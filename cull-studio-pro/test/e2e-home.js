@@ -5,7 +5,7 @@ const outDir = process.argv[2], folders = process.argv.slice(3);
 fs.mkdirSync(outDir, { recursive: true });
 const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process.exitCode = 1; };
 (async () => {
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: path.join(outDir, 'userdata') } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_DEFAULT_UI: 'pro', CSP_USER_DATA: path.join(outDir, 'userdata') } });
   let w = await app.firstWindow(); const errs = []; w.on('pageerror', e => errs.push(e.message));
   await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1500);
   ok('starts on Home', await w.evaluate(() => window.__cull.S.page === 'home'));
