@@ -31,6 +31,8 @@ function getSettings() {
   const out = { ...DEFAULT_SETTINGS, ...s, xmp: { ...DEFAULT_SETTINGS.xmp, ...(s.xmp || {}) } };
   // Simple / Professional mode: new installs start Simple; people already using the app keep the full screen.
   if (!s.uiMode) out.uiMode = process.env.CSP_DEFAULT_UI || (Object.keys(s).length ? 'pro' : 'simple'); // the variable is for automated tests
+  // The first-launch chooser is shown once, on a new install only (not to people already using the app, nor in tests).
+  if (s.welcomed === undefined) out.welcomed = !!process.env.CSP_DEFAULT_UI || !!s.uiMode || Object.keys(s).length > 0;
   if (!out.cacheDir) out.cacheDir = path.join(base, 'cache');
   return out;
 }

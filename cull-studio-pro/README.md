@@ -44,7 +44,11 @@ A switch in the title bar. Same engine, two screens.
 - **Simple:** three steps across the top (Choose photos → Cull automatically → Review & export),
   tabs for Selected / Maybe / Not selected / All, a Keep: Fewer / Balanced / More choice, and one
   Export button. No side panels, sorting, filters, stacks or profiles. Albums made in Simple mode
-  are culled automatically. New installs start in Simple; existing installs stay in Pro.
+  are culled automatically. Existing installs stay in Pro.
+- **First launch:** a new install opens on a welcome screen with three choices: Simple (recommended),
+  Pro, and Video. Video Mode is shown as "Coming soon" and cannot be picked yet: video culling is not
+  built. The choice is saved, the screen is not shown again, and the Simple / Pro switch in the
+  title bar changes it later (its Video button is disabled for now).
 - **Professional:** the full screen, plus three per-album sliders in the right panel (0–100,
   50 = normal): **Duplicate sensitivity** (how alike shots must be to group), **Focus
   sensitivity** (how soon a photo counts as soft) and **Closed-eye sensitivity** (whether

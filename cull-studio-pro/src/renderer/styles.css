@@ -596,3 +596,42 @@ html.simple .toolbar { padding-top: 6px; }
 .fine label small { grid-column: 1 / -1; color: var(--dim); font-size: 12.5px; }
 .fine input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--gold); }
 .fine label b { color: var(--gold); }
+
+/* First-launch chooser */
+#welcome { position: fixed; inset: var(--tbh, 0px) 0 0 0; z-index: 900; display: grid; place-items: center; overflow: auto; background: radial-gradient(1200px 600px at 50% -10%, var(--acc-glow, #8b6cff33), transparent), var(--bg); }
+#welcome .wbox { display: flex; flex-direction: column; align-items: center; padding: 30px; -webkit-app-region: no-drag; }
+#welcome .wlogo { width: 64px; height: 64px; margin-bottom: 14px; }
+#welcome h1 { margin: 0; font-size: 38px; font-weight: 700; letter-spacing: -.5px; }
+#welcome h1 span { color: var(--gold); }
+#welcome .wsub { color: var(--dim); font-size: 19px; margin: 8px 0 32px; }
+#welcome .wcards { display: grid; grid-template-columns: repeat(3, 400px); gap: 24px; }
+#welcome .wcard { background: linear-gradient(180deg, #ffffff0a, #ffffff04), var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 30px 30px 26px; display: flex; flex-direction: column; transition: .15s; }
+#welcome .wcard[data-pick] { cursor: pointer; }
+#welcome .wcard[data-pick]:hover, #welcome .wcard.hl { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 20px 60px var(--acc-glow, #0006); }
+#welcome .wic { width: 58px; height: 58px; border-radius: 16px; background: #8b6cff1f; display: grid; place-items: center; margin-bottom: 18px; }
+#welcome .wic svg { width: 30px; height: 30px; stroke: var(--gold); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#welcome h2 { margin: 0 0 6px; font-size: 24px; white-space: nowrap; }
+#welcome p { color: var(--dim); margin: 0 0 22px; font-size: 16px; }
+#welcome .wsteps { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; flex: 1; }
+#welcome .wst { display: flex; align-items: center; gap: 14px; background: #ffffff08; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 17px; }
+#welcome .wst i { width: 30px; height: 30px; border-radius: 50%; background: var(--gold); color: var(--on-acc, #000); font-style: normal; font-weight: 800; display: grid; place-items: center; font-size: 15px; flex: none; }
+#welcome .warr { color: var(--dim); margin-left: 26px; line-height: 0; height: 6px; }
+#welcome ul { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 9px; flex: 1; }
+#welcome li { display: flex; gap: 11px; align-items: center; font-size: 16.5px; }
+#welcome li svg { width: 18px; height: 18px; stroke: #22C55E; fill: none; stroke-width: 3; flex: none; }
+#welcome .wbtn { height: 52px; border-radius: 12px; border: 0; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+#welcome .b1 { background: linear-gradient(90deg, var(--gold), var(--gold2)); color: var(--on-acc, #000); }
+#welcome .b2 { background: #ffffff0d; color: var(--ink); border: 1px solid var(--line); }
+#welcome .b2:not([disabled]):hover { border-color: var(--gold); }
+#welcome .b2[disabled] { opacity: .55; cursor: default; }
+#welcome .wrec, #welcome .wsoon { display: inline-block; font-size: 12.5px; font-weight: 700; border-radius: 99px; padding: 3px 10px; margin-left: 8px; vertical-align: middle; }
+#welcome .wrec { color: var(--gold); background: #8b6cff22; }
+#welcome .wsoon { color: #F5B942; background: #f5b94222; }
+#welcome .wfoot { color: var(--dim); margin-top: 26px; font-size: 15px; }
+#welcome .wpill { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; padding: 2px; margin: 0 4px; vertical-align: middle; font-size: 13px; }
+#welcome .wpill span { padding: 2px 9px; border-radius: 99px; }
+#welcome .wpill .on { background: var(--gold); color: var(--on-acc, #000); }
+@media (max-width: 1320px) { #welcome .wcards { grid-template-columns: repeat(3, 340px); } #welcome h2 { font-size: 21px; white-space: normal; } }
+.uimode button[disabled] { opacity: .45; cursor: default; }
+/* While choosing, the title bar keeps only the window buttons. */
+body:has(#welcome) .titlebar > :not(.brand, .drag, .winctl) { visibility: hidden; }

@@ -9,6 +9,7 @@ import { DEFAULT_KEYS, comboOf } from './keys.js';
 import { initUpdates } from './update.js';
 import { renderHome, renderTitleProgress } from './home.js';
 import { applyUiMode, renderSimpleBar } from './simple.js';
+import { needsWelcome, showWelcome } from './welcome.js';
 
 const api = window.api;
 
@@ -67,7 +68,7 @@ function keyActions() {
   return m;
 }
 function onKey(e) {
-  if (!$('#modal').hidden) return;
+  if (!$('#modal').hidden || $('#welcome')) return;
   if (e.target.matches('input, select, textarea') && !e.ctrlKey) { if (e.key === 'Escape') e.target.blur(); return; }
   const action = keyActions()[comboOf(e)];
   if (!action) return;
@@ -111,7 +112,7 @@ async function boot() {
   S.sys = await api.sysInfo();
   applyAccent();
   applyUiMode();
-  $('#uiMode').querySelectorAll('button').forEach(b => b.onclick = async () => {
+  $('#uiMode').querySelectorAll('button:not([disabled])').forEach(b => b.onclick = async () => {
     S.settings = await api.settings.set({ uiMode: b.dataset.mode }); applyUiMode();
   });
   document.documentElement.classList.toggle('light', S.settings.theme === 'light');
@@ -163,7 +164,8 @@ async function boot() {
   showPage('home');
   renderTitleProgress();
   $('#tProg').onclick = () => showPage('cull');
+  if (needsWelcome()) showWelcome();
   setInterval(() => { if (S.dirty && S.settings.autosave) save(); }, 30000);
-  window.__cull = { S, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
+  window.__cull = { S, showWelcome, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
 }
 boot();

@@ -11,12 +11,33 @@ const vis = (w, sel) => w.evaluate(s => { const e = document.querySelector(s); r
   const old = path.join(outDir, 'old'); fs.mkdirSync(old, { recursive: true });
   fs.writeFileSync(path.join(old, 'settings.json'), JSON.stringify({ theme: 'dark', lastProject: null }));
   let app = await launch(old); let w = await app.firstWindow(); await w.waitForTimeout(1200);
+  ok('existing users do not see the welcome screen', await w.locator('#welcome').count() === 0);
   ok('existing users start in Pro mode', await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro' && !await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  await app.close();
+
+  // First launch: the welcome screen asks Simple / Pro / Video, once.
+  const wp = path.join(outDir, 'welcome-pro');
+  app = await launch(wp); w = await app.firstWindow();
+  await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1200);
+  ok('a new install shows the welcome screen', await w.locator('#welcome').isVisible());
+  ok('Video Mode is marked Coming soon and cannot be picked', /Coming soon/.test(await w.locator('#welcome .wcard.off').textContent()) && await w.locator('#welcome .wcard.off button').isDisabled());
+  ok('the title bar Video switch is disabled', await w.locator('#uiMode [data-mode=video]').isDisabled());
+  const wb = await w.locator('#welcome .wbox').boundingBox();
+  ok('welcome screen fits the window', wb && wb.y >= 0 && wb.y + wb.height <= 941);
+  await w.screenshot({ path: path.join(outDir, 'w0-welcome.png') });
+  await w.keyboard.press('KeyP'); await w.waitForTimeout(200);
+  ok('shortcuts do nothing behind the welcome screen', await w.locator('#welcome').isVisible());
+  await w.locator('#welcome #wPro').click(); await w.waitForTimeout(500);
+  ok('picking Pro closes it and starts Pro mode', await w.locator('#welcome').count() === 0 && await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro' && !await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  await app.close();
+  app = await launch(wp); w = await app.firstWindow(); await w.waitForTimeout(1200);
+  ok('it is not shown again after a restart', await w.locator('#welcome').count() === 0 && await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro');
   await app.close();
 
   const ud = path.join(outDir, 'new');
   app = await launch(ud); w = await app.firstWindow(); const errs = []; w.on('pageerror', e => errs.push(e.message));
   await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1200);
+  await w.locator('#welcome #wSimple').click(); await w.waitForTimeout(400);
   ok('a new install starts in Simple mode', await w.evaluate(() => document.documentElement.classList.contains('simple')));
   await w.evaluate(() => window.__cull.showPage('cull')); await w.waitForTimeout(300);
   ok('step 1 asks to choose photos', /Choose photos/.test(await w.locator('#simplebar').textContent()) && await w.locator('#smNew').isVisible());
