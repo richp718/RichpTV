@@ -17,7 +17,7 @@
     <nav class="tabs" id="tabs">
       <button data-page="home" class="on"><svg><use href="#i-home"/></svg>Home</button>
       <button data-page="cull"><svg><use href="#i-binoc"/></svg>Cull</button>
-      <button data-page="profiles" class="pro-only"><svg><use href="#i-profile"/></svg>AI Profiles</button>
+      <button data-page="profiles" class="pro-only"><svg><use href="#i-profile"/></svg>Culling Profiles</button>
       <button data-page="settings"><svg><use href="#i-gear"/></svg>Settings</button>
       <button data-page="help"><svg><use href="#i-help"/></svg>Help</button>
     </nav>
@@ -37,7 +37,7 @@
       <h3>Current Project</h3>
       <div class="pcard" id="pcard"></div>
       <nav class="snav" id="snav">
-        <button data-cat="all"><svg><use href="#i-sparkle"/></svg><span>AI Culling</span><b></b></button>
+        <button data-cat="all"><svg><use href="#i-sparkle"/></svg><span>Fast Culling</span><b></b></button>
         <button data-cat="review"><svg><use href="#i-check-sq"/></svg><span>Review &amp; Select</span><b></b></button>
         <button data-cat="selected" class="sub"><svg><use href="#i-check"/></svg><span>Selected</span><b></b></button>
         <button data-cat="maybe" class="sub"><svg><use href="#i-help"/></svg><span>Maybe</span><b></b></button>
@@ -62,12 +62,12 @@
           <div class="seg pro-only"><button id="vStack" class="on wide" title="Stacks: show each set of similar shots as its best photo (click the number on a photo to open the stack)"><svg><use href="#i-copy"/></svg><span>Stacks</span></button></div>
           <label class="size"><svg><use href="#i-small"/></svg><input type="range" id="tSize" min="140" max="420" value="200" aria-label="Thumbnail size"><svg><use href="#i-big"/></svg></label>
           <div class="dd pro-only"><select id="sort" aria-label="Sort">
-            <option value="score">Sort: AI Score (High to Low)</option><option value="scoreAsc">Sort: AI Score (Low to High)</option>
+            <option value="score">Sort: Score (High to Low)</option><option value="scoreAsc">Sort: Score (Low to High)</option>
             <option value="time">Sort: Capture Time</option><option value="name">Sort: Filename</option><option value="rating">Sort: Rating</option><option value="conf">Sort: Least confident first</option>
           </select></div>
           <div class="dd pro-only"><select id="filter" aria-label="Filter">
             <option value="all">Filter: All Photos</option><option value="picks">Filter: Selected by you</option><option value="rejects">Filter: Not selected by you</option><option value="unflagged">Filter: Not decided by you</option>
-            <option value="aikeep">Filter: AI selected</option><option value="aireject">Filter: AI not selected</option><option value="s1">Filter: 1★ and up</option><option value="s3">Filter: 3★ and up</option><option value="s5">Filter: 5★</option>
+            <option value="aikeep">Filter: Auto-selected</option><option value="aireject">Filter: Auto not selected</option><option value="s1">Filter: 1★ and up</option><option value="s3">Filter: 3★ and up</option><option value="s5">Filter: 5★</option>
             <option value="red">Filter: Red label</option><option value="yellow">Filter: Yellow label</option><option value="green">Filter: Green label</option><option value="blue">Filter: Blue label</option><option value="purple">Filter: Purple label</option>
           </select></div>
           <div class="search pro-only" id="searchBox"><button id="searchBtn" class="ib" aria-label="Search"><svg><use href="#i-search"/></svg></button><input id="search" placeholder="Filename, camera or lens" aria-label="Search"></div>
@@ -75,9 +75,9 @@
           <button class="ib pro-only" id="cmpBtn" title="Compare (C)"><svg><use href="#i-compare"/></svg></button>
           <div class="menuwrap pro-only"><button class="ib" id="moreBtn" aria-label="More actions"><svg><use href="#i-dots"/></svg></button>
             <div class="menu" id="moreMenu" hidden>
-              <button data-act="accept">Accept AI recommendations for this view</button>
-              <button data-act="acceptAll">Accept all AI recommendations</button>
-              <button data-act="clearAi">Clear AI-applied flags</button>
+              <button data-act="accept">Accept suggestions for this view</button>
+              <button data-act="acceptAll">Accept all suggestions</button>
+              <button data-act="clearAi">Clear automatic flags</button>
               <hr>
               <button data-act="undo">Undo <kbd>Ctrl+Z</kbd></button>
               <button data-act="redo">Redo <kbd>Ctrl+Shift+Z</kbd></button>

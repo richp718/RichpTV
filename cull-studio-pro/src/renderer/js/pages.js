@@ -1,4 +1,4 @@
-// Projects, AI Profiles, Settings, Help and Export pages.
+// Projects, Culling Profiles, Settings, Help and Export pages.
 import { checkForUpdates } from './update.js';
 import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayName, toast, modal, confirmBox, promptBox, uid, on, emit } from './state.js';
 import { save, rescore, refresh, markDirty, activeProfile, logActivity } from './actions.js';
@@ -28,7 +28,7 @@ export async function renderProjects() {
 }
 on('projects', () => { if (S.page === 'projects') renderProjects(); });
 
-// ---------- AI Profiles ----------
+// ---------- Culling Profiles ----------
 let editId = null;
 export function renderProfiles() {
   const el = $('#pg-profiles');
@@ -39,7 +39,7 @@ export function renderProfiles() {
   const d = S.profileDraft;
   const live = S.project && S.project.profileId === d.id;
   const wsum = Object.values(d.weights).reduce((a, b) => a + b, 0) || 1;
-  el.innerHTML = `<h1 class="ph1">AI Profiles</h1><p class="lead">A profile decides what matters when photos are scored. Changes to the profile used by the open project re-score it instantly; save them to keep them.</p>
+  el.innerHTML = `<h1 class="ph1">Culling Profiles</h1><p class="lead">A profile decides what matters when photos are scored. Changes to the profile used by the open project re-score it instantly; save them to keep them.</p>
   <div class="plist">${profs.map(p => `<button data-p="${p.id}" class="${p.id === d.id ? 'on' : ''}">${esc(p.name)}${p.builtin ? '' : ' ·  custom'}</button>`).join('')}</div>
   <div class="card2"><h3>${esc(d.name)}</h3><p class="note">${esc(d.note || '')}${d.builtin ? ' Built-in profiles cannot be overwritten; save your changes as a new profile.' : ''}</p>
     <div style="margin-top:12px">${WEIGHT_KEYS.map(([k, l]) => `<div class="wrow"><span>${l}</span><input type="range" min="0" max="50" value="${d.weights[k] || 0}" data-w="${k}"><b>${Math.round((d.weights[k] || 0) / wsum * 100)}%</b></div>`).join('')}</div></div>
@@ -94,7 +94,7 @@ export async function renderSettings() {
   const el = $('#pg-settings'), s = S.settings;
   const size = await api.cache.size();
   const keys = { ...DEFAULT_KEYS, ...s.shortcuts };
-  const NAMES = { pick: 'Pick', reject: 'Reject', unflag: 'Unflag', star0: 'Clear rating', star1: '1 star', star2: '2 stars', star3: '3 stars', star4: '4 stars', star5: '5 stars', prev: 'Previous', next: 'Next', up: 'Row up', down: 'Row down', loupe: 'Full-screen preview', zoom: 'Zoom', compare: 'Compare', grid: 'Grid / list', accept: 'Accept AI recommendation', red: 'Red label', yellow: 'Yellow label', green: 'Green label', blue: 'Blue label', purple: 'Purple label', undo: 'Undo', redo: 'Redo', save: 'Save project', nextGroup: 'Next group (compare)', fullscreen: 'Window full screen (viewer)', enter: 'View large', escape: 'Close' };
+  const NAMES = { pick: 'Pick', reject: 'Reject', unflag: 'Unflag', star0: 'Clear rating', star1: '1 star', star2: '2 stars', star3: '3 stars', star4: '4 stars', star5: '5 stars', prev: 'Previous', next: 'Next', up: 'Row up', down: 'Row down', loupe: 'Full-screen preview', zoom: 'Zoom', compare: 'Compare', grid: 'Grid / list', accept: 'Accept suggestion', red: 'Red label', yellow: 'Yellow label', green: 'Green label', blue: 'Blue label', purple: 'Purple label', undo: 'Undo', redo: 'Redo', save: 'Save project', nextGroup: 'Next group (compare)', fullscreen: 'Window full screen (viewer)', enter: 'View large', escape: 'Close' };
   el.innerHTML = `<h1 class="ph1">Settings</h1><p class="lead">Stored on this computer.</p>
   <div class="card2"><h3>Folders and cache</h3>
     <div class="field"><span>Default import folder</span><div class="in"><input type="text" id="sImp" value="${esc(s.importDir)}" placeholder="Not set"><button class="btn" data-pick="importDir">Choose…</button></div></div>
@@ -106,9 +106,9 @@ export async function renderSettings() {
     <div class="field"><span>GPU acceleration<small>Face model on the graphics card (WebGL)</small></span><div class="in"><input type="checkbox" id="sGpu" ${s.gpu ? 'checked' : ''}><span class="note">${esc(gpuLine())}</span></div></div>
     <div class="field"><span>Analysis threads<small>0 = automatic (${Math.max(1, Math.min(4, (S.sys.cpus || 4) - 1))} on this PC)</small></span><div class="in"><input type="number" id="sThr" min="0" max="${S.sys.cpus || 16}" value="${s.threads}"></div></div>
     <div class="field"><span>Small-face search<small>Extra passes to find faces in group photos (slower)</small></span><div class="in"><input type="checkbox" id="sSmall" ${s.smallFaces ? 'checked' : ''}></div></div>
-    <div class="field"><span>AI sensitivity<small>Higher flags closed eyes and softness sooner</small></span><div class="in"><input type="range" id="sSens" min="0" max="100" value="${s.sensitivity}"><b id="sSensV">${s.sensitivity}</b></div></div>
+    <div class="field"><span>Sensitivity<small>Higher flags closed eyes and softness sooner</small></span><div class="in"><input type="range" id="sSens" min="0" max="100" value="${s.sensitivity}"><b id="sSensV">${s.sensitivity}</b></div></div>
     <div class="field"><span>Default photography profile</span><div class="in"><select id="sProf">${allProfiles(s.customProfiles).map(p => `<option value="${p.id}" ${p.id === s.defaultProfile ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></div>
-    <div class="field"><span>Default culling mode</span><div class="in"><select id="sMode"><option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>AI Automatic</option><option value="assisted" ${s.mode === 'assisted' ? 'selected' : ''}>AI Assisted</option><option value="manual" ${s.mode === 'manual' ? 'selected' : ''}>Manual</option></select></div></div>
+    <div class="field"><span>Default culling mode</span><div class="in"><select id="sMode"><option value="auto" ${s.mode === 'auto' ? 'selected' : ''}>Automatic</option><option value="assisted" ${s.mode === 'assisted' ? 'selected' : ''}>Assisted</option><option value="manual" ${s.mode === 'manual' ? 'selected' : ''}>Manual</option></select></div></div>
   </div>
   <div class="card2"><h3>Workspace</h3>
     <div class="field"><span>Theme</span><div class="in"><select id="sTheme"><option value="dark" ${s.theme !== 'light' ? 'selected' : ''}>Dark</option><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Light</option></select></div></div>
@@ -185,7 +185,7 @@ export function renderHelp() {
     <tr><td>${L('prev')} ${L('next')} ${L('up')} ${L('down')}</td><td>Move between photos</td></tr>
     <tr><td>${L('loupe')}</td><td>Full-screen preview; click or ${L('zoom')} to zoom (Fit, 50%, 100%, 200%), drag to pan, wheel to zoom</td></tr>
     <tr><td>${L('compare')}</td><td>Compare the selection (Ctrl+click several) or the current photo's similar group; ${L('nextGroup')} jumps to the next group</td></tr>
-    <tr><td>${L('accept')}</td><td>Accept the AI recommendation for the selected photos (AI Assisted mode)</td></tr>
+    <tr><td>${L('accept')}</td><td>Accept the suggestion for the selected photos (Assisted mode)</td></tr>
     <tr><td>${L('grid')}</td><td>Switch grid / list</td></tr>
     <tr><td>${L('undo')} ${L('redo')} ${L('save')}</td><td>Undo, redo, save now</td></tr></table></div>
   <div class="card2"><h3>What is machine learning and what is not</h3><table class="t">
@@ -261,11 +261,11 @@ export function renderExport() {
   $('#rGo').onclick = async () => {
     const file = await api.saveDialog({ title: 'Save CSV report', defaultPath: (S.settings.exportDir ? S.settings.exportDir + '/' : '') + S.project.name.replace(/[\\/:*?"<>|]/g, '_') + ' report.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (!file) return;
-    const H = ['File', 'Other files', 'Folder', 'Captured', 'Camera', 'Lens', 'ISO', 'Aperture', 'Shutter', 'Focal length', 'Decision', 'Decided by', 'Stars', 'Label', 'AI recommendation', 'Score', 'Confidence', 'Group', 'Group rank', 'Faces', 'Issues', 'Reasons', 'Analysed from'];
+    const H = ['File', 'Other files', 'Folder', 'Captured', 'Camera', 'Lens', 'ISO', 'Aperture', 'Shutter', 'Focal length', 'Decision', 'Decided by', 'Stars', 'Label', 'Suggestion', 'Score', 'Confidence', 'Group', 'Group rank', 'Faces', 'Issues', 'Reasons', 'Analysed from'];
     const rows = S.items.map(it => {
       const m = it.meta || {}, iss = it.issues || {};
       return [it.files[0].path.split(/[\\/]/).pop(), it.files.slice(1).map(f => f.path.split(/[\\/]/).pop()).join(' '), it.files[0].path.replace(/[\\/][^\\/]*$/, ''), fmtTime(it.capture), m.camera, m.lens, m.iso, m.f, m.shutter ? fmtShutter(m.shutter) : '', m.focal,
-        it.flag === 1 ? 'Pick' : it.flag === -1 ? 'Reject' : '', it.flag ? (it.flagSource === 'ai' ? 'AI' : 'Photographer') : '', it.stars || '', it.label || '', it.rec || '', it.score ?? '', it.conf ?? '', it.g || '', it.gRank || '',
+        it.flag === 1 ? 'Pick' : it.flag === -1 ? 'Reject' : '', it.flag ? (it.flagSource === 'ai' ? 'Automatic' : 'Photographer') : '', it.stars || '', it.label || '', it.rec || '', it.score ?? '', it.conf ?? '', it.g || '', it.gRank || '',
         it.a && it.a.faces ? it.a.faces.filter(f => !f.nf).length : '', Object.keys(iss).filter(k => iss[k] === true).join(' '), (it.reasons || []).map(r => r.t).join('; '), it.err ? 'Error: ' + it.err : it.a ? it.a.src : 'Not analysed'];
     });
     const r = await api.exportCsv(file, H, rows);

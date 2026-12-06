@@ -46,11 +46,11 @@ export async function renderHome(reload = true) {
   const shown = albums.filter(a => !q || a.name.toLowerCase().includes(q) || (a.folders || []).some(f => f.toLowerCase().includes(q))).sort(SORTS[sortKey][1]);
   el.innerHTML = `
   <div class="htop">
-    <div class="fcard"><div class="fic">${icon('sparkle')}</div><div><h3>AI Culling</h3><p>Picks the best shots and sets aside duplicates, blurred photos and closed eyes.</p><button class="btn acc" id="hNew">${icon('plus')}Create New Album</button></div></div>
+    <div class="fcard"><div class="fic">${icon('sparkle')}</div><div><h3>Fast Culling</h3><p>Picks the best shots and sets aside duplicates, blurred photos and closed eyes.</p><button class="btn acc" id="hNew">${icon('plus')}Create New Album</button></div></div>
     <div class="fcard"><div class="fic">${icon('export')}</div><div><h3>Lightroom Export</h3><p>Send your selection to Lightroom Classic with ratings and colour labels.</p><button class="btn acc" id="hExp">${icon('export')}Export Album</button></div></div>
-    <div class="fcard"><div class="fic">${icon('profile')}</div><div><h3>AI Profiles</h3><p>Weddings, events, portraits, sports, real estate: tune what matters.</p><button class="btn acc" id="hProf">${icon('gear')}Open Profiles</button></div></div>
+    <div class="fcard"><div class="fic">${icon('profile')}</div><div><h3>Culling Profiles</h3><p>Weddings, events, portraits, sports, real estate: tune what matters.</p><button class="btn acc" id="hProf">${icon('gear')}Open Profiles</button></div></div>
     <div class="hero"><svg class="lens" viewBox="0 0 400 400" aria-hidden="true"><use href="#i-lens"/></svg>
-      <div class="htxt"><span>Welcome to</span><h1>Cull Studio <em>Pro</em></h1><p>Your local AI culling studio. Photos never leave your computer.</p></div></div>
+      <div class="htxt"><span>Welcome to</span><h1>Cull Studio <em>Pro</em></h1><p>Fast, private culling. Photos never leave your computer.</p></div></div>
   </div>
   <div class="hmain">
     <section class="albums">
@@ -83,7 +83,7 @@ function nextStep() {
   if (s.analysed < s.total) return { t: 'Finish culling', d: `${fmtN(s.total - s.analysed)} photos in ${S.project.name} are not analysed yet.`, b: 'Continue Culling', go: () => { emit('page', 'cull'); analyse(S.items); } };
   if (s.maybe) return { t: `Check ${fmtN(s.maybe)} borderline photo${s.maybe === 1 ? '' : 's'}`, d: 'These were only just kept. A quick look decides them before you export.', b: 'Review Maybe', go: () => { emit('page', 'cull'); emit('cat', 'maybe'); } };
   if (s.selected) return { t: `${fmtN(s.selected)} photos ready`, d: `${S.project.name} is culled. Export the selection to a folder or to Lightroom Classic.`, b: 'Export Selection', go: () => emit('exportWindow') };
-  return { t: 'Review the album', d: 'Nothing is selected yet. Go through the AI suggestions.', b: 'Start Review', go: () => { emit('page', 'cull'); emit('cat', 'review'); } };
+  return { t: 'Review the album', d: 'Nothing is selected yet. Go through the suggestions.', b: 'Start Review', go: () => { emit('page', 'cull'); emit('cat', 'review'); } };
 }
 const ACT_ICON = { cull: 'check', new: 'plus', export: 'export', lr: 'export' };
 export function renderHomeSide() {
@@ -101,7 +101,7 @@ export function renderHomeSide() {
       <button data-qa="compare" ${dis}>${icon('compare')}<span>Compare</span></button>
       <button data-qa="export" ${dis}>${icon('export')}<span>Export</span></button></div></div>
     <div class="hcard"><h3>Progress</h3>${s ? `<p class="sub">Current album: <b>${esc(S.project.name)}</b></p>
-      <div class="pbar"><span>AI Culling</span><i><b style="width:${pct}%"></b></i><em>${pct}%</em>${pct === 100 ? `<span class="okc">${icon('check')}</span>` : ''}</div>
+      <div class="pbar"><span>Fast Culling</span><i><b style="width:${pct}%"></b></i><em>${pct}%</em>${pct === 100 ? `<span class="okc">${icon('check')}</span>` : ''}</div>
       <div class="ptab"><span>Total images</span><b>${fmtN(s.total)}</b><span>Selected</span><b style="color:var(--keep)">${fmtN(s.selected)}</b><span>Maybe</span><b style="color:#93c5fd">${fmtN(s.maybe)}</b><span>Rejected</span><b style="color:var(--rej)">${fmtN(s.rejected)}</b><span>Duplicate stacks</span><b>${fmtN(s.stacks)}</b>${S.project.analysisMs ? `<span>Culling time</span><b>${fmtDur(S.project.analysisMs)}</b>` : ''}</div>` : '<p class="sub">No album open.</p>'}</div>
     <div class="hcard"><div class="rh"><h3>Recent Activity</h3>${(S.settings.activity || []).length > 3 ? '<button class="link" id="hAll">View all</button>' : ''}</div>
       ${acts.length ? acts.map(actHtml).join('') : '<p class="sub">Culling, exports and new albums will show here.</p>'}</div>`;
@@ -115,7 +115,7 @@ export function renderHomeSide() {
   });
   const all = $('#hAll'); all && (all.onclick = () => modal(`<h3>Recent activity</h3><div class="actall">${(S.settings.activity || []).map(actHtml).join('')}</div><div class="acts"><button class="btn" id="aClose">Close</button></div>`, (b, close) => { b.querySelector('#aClose').onclick = close; }));
 }
-function actHtml(a) { return `<div class="act"><span class="ai ${a.kind}">${icon(ACT_ICON[a.kind] || 'check')}</span><div><b>${esc(a.title)}</b><span>${esc(a.detail || '')} · ${ago(a.at)}</span></div></div>`; }
+function actHtml(a) { return `<div class="act"><span class="ai ${a.kind}">${icon(ACT_ICON[a.kind] || 'check')}</span><div><b>${esc(String(a.title || "").replace(/^AI culling/, "Culling"))}</b><span>${esc(a.detail || '')} · ${ago(a.at)}</span></div></div>`; }
 
 async function open(id) { if (S.project && S.project.id === id) { emit('page', 'cull'); return; } if (await openProject(id)) emit('page', 'cull'); }
 function bind(el) {

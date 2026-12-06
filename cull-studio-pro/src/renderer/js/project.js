@@ -124,7 +124,7 @@ function finishRun(cancelled) {
   rescore();
   refresh();
   markDirty(true); save();
-  if (!wasCancel) { toast(`Analysis finished: ${S.run.done} photos`); if (S.run.done) logActivity('cull', 'AI culling complete', `${S.run.done} photos · ${S.project.name}`); }
+  if (!wasCancel) { toast(`Analysis finished: ${S.run.done} photos`); if (S.run.done) logActivity('cull', 'Culling complete', `${S.run.done} photos · ${S.project.name}`); }
 }
 export const queueSize = () => queue.length;
 

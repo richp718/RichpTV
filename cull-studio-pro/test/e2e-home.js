@@ -23,7 +23,8 @@ const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process
   ok('albums show "Culled": ' + badges.join(', '), badges.every(b => /Culled/.test(b)));
   const prog = await w.locator('#tProg').textContent();
   ok('title bar progress: ' + prog, /\d+ \/ \d+ Photos/.test(prog) && /100%/.test(prog));
-  ok('activity shows culling', /AI culling complete/.test(await w.locator('#hside').textContent()));
+  ok('activity shows culling', /Culling complete/.test(await w.locator('#hside').textContent()));
+  ok('the word "AI" is not shown on Home', !/\bAI\b/.test(await w.evaluate(() => document.body.innerText)));
   await w.screenshot({ path: path.join(outDir, '1-home.png') });
   // open another album from its card
   await w.locator('.acard[data-open]').nth(2).click(); await w.waitForTimeout(1500);

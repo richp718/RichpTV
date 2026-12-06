@@ -9,8 +9,8 @@ import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
 const GAP = 14, FOOT = 58, LIST_H = 58, HEAD_H = 34;
 const LABEL_COL = { red: '#ef4444', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6', purple: '#a855f7' };
 const MODES = {
-  auto: { name: 'AI Automatic', sub: 'Flags the strongest photos for you', ic: 'bolt' },
-  assisted: { name: 'AI Assisted', sub: 'Recommends; you approve', ic: 'assist' },
+  auto: { name: 'Automatic', sub: 'Flags the strongest photos for you', ic: 'bolt' },
+  assisted: { name: 'Assisted', sub: 'Recommends; you approve', ic: 'assist' },
   manual: { name: 'Manual', sub: 'No recommendations, fast keys', ic: 'hand' }
 };
 export const modeOf = () => (S.project ? S.project.mode : S.settings.mode);
@@ -140,7 +140,7 @@ function drawGrid(full) {
   const g = geom();
   const rows = Math.ceil(S.view.length / g.cols);
   $('#spacer').style.height = (g.top + rows * g.rowH + 20) + 'px';
-  if (full) { cells.innerHTML = S.layout === 'list' ? `<div class="row hd" style="top:0;height:${HEAD_H}px"><span></span><span>Name</span><span>Captured</span><span>Camera</span><span class="num">Score</span><span>Rating</span><span>Decision</span><span>AI</span><span>Notes</span></div>` : ''; els.clear(); }
+  if (full) { cells.innerHTML = S.layout === 'list' ? `<div class="row hd" style="top:0;height:${HEAD_H}px"><span></span><span>Name</span><span>Captured</span><span>Camera</span><span class="num">Score</span><span>Rating</span><span>Decision</span><span>Suggested</span><span>Notes</span></div>` : ''; els.clear(); }
   const r0 = Math.max(0, Math.floor((wrap.scrollTop - g.top) / g.rowH) - 2);
   const r1 = Math.min(rows, Math.ceil((wrap.scrollTop + wrap.clientHeight) / g.rowH) + 2);
   const lo = r0 * g.cols, hi = Math.min(S.view.length, r1 * g.cols);
@@ -213,7 +213,7 @@ export function renderStatus() {
     const t = S.project.lastRun ? fmtDur(S.project.analysisMs || S.project.lastRun.ms) : null;
     head = left
       ? `<div class="big"><div class="ok run" style="--p:${pct(st.analysed, st.total)}%">${icon('pause')}</div><div><h2>Analysis not finished</h2><p>${fmtN(st.analysed)} of ${fmtN(st.total)} photos analysed</p></div><button class="btn gold" id="sResume">${icon('play')}Resume analysis</button></div>`
-      : `<div class="big"><div class="ok">${icon('check')}</div><div><h2>${modeOf() === 'manual' ? 'Analysis Complete' : 'AI Culling Complete'}</h2><p>${fmtN(st.analysed)} photos analysed${t ? ' in ' + t : ''}${st.failed ? ` · ${st.failed} unreadable` : ''}</p></div></div>`;
+      : `<div class="big"><div class="ok">${icon('check')}</div><div><h2>${modeOf() === 'manual' ? 'Analysis Complete' : 'Culling Complete'}</h2><p>${fmtN(st.analysed)} photos analysed${t ? ' in ' + t : ''}${st.failed ? ` · ${st.failed} unreadable` : ''}</p></div></div>`;
   }
   const sm0 = albumSummary(), keepN = sm0.selected, rejN = sm0.rejected; // same counts as the sidebar, panel and export
   el.innerHTML = head
@@ -281,10 +281,10 @@ function renderProjectPanel() {
     <span class="g">Selected</span><b class="g">${fmtN(sm.selected)} (${pct(sm.selected, st.total)}%)</b>
     ${sm.maybe ? `<span>Maybe</span><b>${fmtN(sm.maybe)}</b>` : ''}
     <span>Not selected</span><b>${fmtN(sm.rejected)} (${pct(sm.rejected, st.total)}%)</b>
-    <span title="Photos you selected or un-selected yourself (the AI's choices don't count)">Checked by you</span><b>${fmtN(S.items.filter(i => i.flag && i.flagSource === 'user').length)}</b>
+    <span title="Photos you selected or un-selected yourself (automatic choices don't count)">Checked by you</span><b>${fmtN(S.items.filter(i => i.flag && i.flagSource === 'user').length)}</b>
     <span>Analysed</span><b>${fmtN(st.analysed)}${st.failed ? ` · ${st.failed} failed` : ''}</b>
     <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
-  <h4>AI Analysis</h4>
+  <h4>Analysis</h4>
   <div class="ana">${row('Faces Detected', st.faces)}${row('Closed Eyes', st.closed)}${row('Blurred Photos', st.blurry)}${row('Duplicates (Groups)', st.groups)}${row('Similar Shots (Bursts)', st.bursts)}${row('Exposure Problems', st.exposure)}</div>
   <h4>Culling Mode</h4>
   <button class="mode" id="modeBtn">${icon(m.ic)}<div><b>${m.name}</b><small>${m.sub}</small></div>${icon('chev', 'chev')}</button>
@@ -320,7 +320,7 @@ function setMode(mode) {
   p.mode = mode; markDirty();
   rescore(); // automatic mode applies its flags here
   refresh();
-  toast(mode === 'auto' ? 'AI Automatic: recommendations applied as flags (your own flags are kept)' : mode === 'assisted' ? 'AI Assisted: recommendations shown, press A to accept' : 'Manual: recommendations hidden');
+  toast(mode === 'auto' ? 'Automatic: recommendations applied as flags (your own flags are kept)' : mode === 'assisted' ? 'Assisted: recommendations shown, press A to accept' : 'Manual: recommendations hidden');
 }
 
 const imgCache = new Map();

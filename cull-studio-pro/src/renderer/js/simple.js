@@ -26,7 +26,7 @@ export function renderSimpleBar() {
   if (!p) {
     el.innerHTML = `<div class="steps">
       <div class="step on"><i>1</i><div><b>Choose photos</b><span>Pick the folder from your shoot or memory card</span></div><button class="btn gold" id="smNew">${icon('plus')}Choose photos</button></div>
-      <div class="step"><i>2</i><div><b>Cull automatically</b><span>The AI picks the best shots</span></div></div>
+      <div class="step"><i>2</i><div><b>Cull automatically</b><span>Best shots picked fast</span></div></div>
       <div class="step"><i>3</i><div><b>Review &amp; export</b><span>Check, then send to Lightroom</span></div></div></div>`;
     $('#smNew').onclick = newProject;
     return;
@@ -45,7 +45,7 @@ export function renderSimpleBar() {
     <div class="step ${done ? 'on' : ''}"><i>3</i><div><b>Review &amp; export</b><span>Check the photos, then export</span></div><button class="btn gold" id="smExport" ${sm.selected ? '' : 'disabled'}>${icon('export')}Export ${fmtN(sm.selected)}</button></div></div>
     <div class="srow">
       <div class="stabs">${tabs.map(([c, l, n]) => `<button data-scat="${c}" class="${S.cat === c ? 'on' : ''} ${c}">${l} <b>${fmtN(n)}</b></button>`).join('')}</div>
-      <div class="skeep" title="How many photos the AI keeps"><span>Keep</span>${KEEP.map(([k, l]) => `<button data-keep="${k}" class="${(p.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="skeep" title="How many photos are kept"><span>Keep</span>${KEEP.map(([k, l]) => `<button data-keep="${k}" class="${(p.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>`;
   $('#smNew').onclick = newProject;
   const pb = $('#smPause'); if (pb) pb.onclick = () => (r.paused ? resumeRun() : pauseRun());

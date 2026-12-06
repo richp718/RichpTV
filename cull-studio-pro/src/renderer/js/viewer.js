@@ -175,7 +175,7 @@ function renderInfo() {
   const it = p.it, a = it.a;
   const t = eyeThreshold(sensOf().eyes);
   const faces = a && a.faces ? a.faces.slice(0, 8) : [];
-  $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">AI: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
+  $('#vinfo').innerHTML = `<b>${esc(displayName(it))}</b>${it.rec && S.project.mode !== 'manual' ? `<span class="pill ${it.rec === 'keep' ? 'k' : 'r'}">Suggested: ${it.rec} · ${it.score}</span><span>${esc((it.reasons || []).slice(0, 3).map(r => r.t).join(' · '))}</span>` : ''}
     <span class="vstars">${[1, 2, 3, 4, 5].map(n => `<i data-vs="${n}" class="${n <= it.stars ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''}">★</i>`).join('')}</span>
     <button class="vbtn k ${it.flag === 1 ? 'on' : ''}" data-vf="1" title="Pick (P)">✓ Pick</button><button class="vbtn r ${it.flag === -1 ? 'on' : ''}" data-vf="-1" title="Reject (X)">✕ Reject</button>
     <span class="grow"></span>${faces.length && V.mode !== 'loupe' ? `<span>Faces <small style="color:var(--dim)">(click one that isn't a face)</small></span><div class="fc">${faces.map((f, i) => `<canvas data-fi="${i}" class="${f.nf ? 'nf' : faceEyes(f, t).closed ? 'closed' : ''}" title="${f.nf ? 'Not a face (click to count it again)' : (faceEyes(f, t).closed ? 'Eyes closed' : 'Eyes open') + ': click if this is not a face'}"></canvas>`).join('')}</div>` : ''}`;
