@@ -210,15 +210,16 @@ export function renderHelp() {
 
 // ---------- Export ----------
 const SCOPES = {
-  flagged: ['Every photo with a flag, rating or label', it => it.flag || it.stars || it.label],
-  picks: ['Picks only', it => it.flag === 1],
-  rejects: ['Rejects only', it => it.flag === -1],
-  keep: ['Everything not rejected', it => it.flag !== -1],
+  flagged: ['Every photo with a decision, rating or label', it => effFlag(it) || it.stars || it.label],
+  picks: ['Selected photos', it => effFlag(it) === 1],
+  rejects: ['Not selected photos', it => effFlag(it) === -1],
+  keep: ['Everything except not selected', it => effFlag(it) !== -1],
   stars3: ['Rated 3 stars or more', it => it.stars >= 3],
   all: ['All photos', () => true],
-  selection: ['Current selection', it => S.sel.size ? S.sel.has(it.id) : false]
+  selection: ['Photos I highlighted (Ctrl-click)', it => S.sel.size ? S.sel.has(it.id) : false]
 };
-const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: it.flag, stars: it.stars, label: it.label });
+// The AI's recommendation counts as the decision until the photographer sets one (same as the export window).
+const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: effFlag(it), stars: it.stars, label: it.label });
 function scopeOpts(sel) { return Object.entries(SCOPES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v[0]} (${fmtN(S.items.filter(v[1]).length)})</option>`).join(''); }
 const LBL = ['red', 'yellow', 'green', 'blue', 'purple'];
 export function renderExport() {
@@ -228,8 +229,8 @@ export function renderExport() {
   el.innerHTML = `<h1 class="ph1">Export</h1><p class="lead">Your original photos are never modified, moved or deleted. Sidecars are small separate .xmp files; copies go to a folder you choose.</p>
   <div class="card2"><h3>Lightroom Classic (XMP sidecars)</h3><p class="note">Writes star ratings and colour labels into .xmp files beside the RAWs. Existing sidecars are merged, keeping Lightroom edits and keywords.</p>
     <div class="field"><span>Photos</span><div class="in"><div class="dd"><select id="xScope">${scopeOpts('flagged')}</select></div></div></div>
-    <div class="field"><span>Picks get label</span><div class="in"><div class="dd"><select id="xPick"><option value="">No label</option>${LBL.map(l => `<option ${x.pickLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div><span class="note">A label you set yourself always wins.</span></div></div>
-    <div class="field"><span>Rejects are written as</span><div class="in"><div class="dd"><select id="xRej"><option value="label" ${x.rejectMode === 'label' ? 'selected' : ''}>Colour label</option><option value="rating" ${x.rejectMode === 'rating' ? 'selected' : ''}>Rating −1 (Bridge "Reject")</option><option value="none" ${x.rejectMode === 'none' ? 'selected' : ''}>Nothing</option></select></div><div class="dd"><select id="xRejL">${LBL.map(l => `<option ${x.rejectLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
+    <div class="field"><span>Selected photos get label</span><div class="in"><div class="dd"><select id="xPick"><option value="">No label</option>${LBL.map(l => `<option ${x.pickLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div><span class="note">A label you set yourself always wins.</span></div></div>
+    <div class="field"><span>Not selected photos get</span><div class="in"><div class="dd"><select id="xRej"><option value="label" ${x.rejectMode === 'label' ? 'selected' : ''}>Colour label</option><option value="rating" ${x.rejectMode === 'rating' ? 'selected' : ''}>Rating −1 (Bridge "Reject")</option><option value="none" ${x.rejectMode === 'none' ? 'selected' : ''}>Nothing</option></select></div><div class="dd"><select id="xRejL">${LBL.map(l => `<option ${x.rejectLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
     <button class="btn gold" id="xGo">${icon('tag')}Write XMP sidecars</button><div id="xOut"></div></div>
   <div class="card2"><h3>Copy photos to a folder</h3><p class="note">RAW and JPEG pairs are copied together. Existing sidecars come along; new ones can be written into the copies only.</p>
     <div class="field"><span>Photos</span><div class="in"><div class="dd"><select id="cScope">${scopeOpts('picks')}</select></div></div></div>
@@ -294,20 +295,29 @@ const effFlag = it => it.flag || (it.rec === 'keep' && !it.maybe ? 1 : it.rec ==
 const RAW_RE = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
 export function openExportWindow() {
   if (!S.project) return toast('Open a project first');
-  const sel = () => S.items.filter(it => effFlag(it) === 1 || ($('#eMaybe') && $('#eMaybe').checked && it.flag === 0 && it.maybe));
-  const maybeN = S.items.filter(it => it.flag === 0 && it.maybe).length;
+  // Which photos: the Selected ones (default), Selected + Maybe, or the photos highlighted with Ctrl/Shift-click.
+  const isMaybe = it => it.flag === 0 && it.maybe;
+  const WHICH = {
+    sel: ['Selected photos', it => effFlag(it) === 1],
+    maybe: ['Selected + Maybe photos', it => effFlag(it) === 1 || isMaybe(it)],
+    hl: ['Photos I highlighted', it => S.sel.has(it.id)]
+  };
+  const which = () => ($('#eWhich') && $('#eWhich').value) || 'sel';
+  const sel = () => S.items.filter(WHICH[which()][1]);
+  const opts = Object.entries(WHICH).filter(([k]) => k !== 'maybe' || S.items.some(isMaybe)).filter(([k]) => k !== 'hl' || S.sel.size > 1)
+    .map(([k, v]) => `<option value="${k}">${v[0]} (${fmtN(S.items.filter(v[1]).length)})</option>`).join('');
   modal(`<h3 id="eTitle"></h3>
     <p class="note">Your original photos are never changed, moved or deleted.</p>
-    ${maybeN ? `<label class="chk"><input type="checkbox" id="eMaybe"> Include the ${fmtN(maybeN)} Maybe photo${maybeN === 1 ? '' : 's'}</label>` : ''}
+    <div class="field ewhich"><span>Photos to export</span><div class="in"><div class="dd"><select id="eWhich">${opts}</select></div></div></div>
     <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies the selected photos (RAW and JPEG together, with their star ratings and colour labels) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
     <div class="xopt"><div><b>Copy to a folder</b><span>Copies the selected photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span></div><button class="btn" id="eCopy">Choose folder…</button></div>
     <div class="xopt"><div><b>Photos already in Lightroom</b><span>Writes ratings and colour labels into .xmp sidecars beside your RAW files: selected = ${esc(S.settings.xmp.pickLabel || 'green')} label, not selected = ${S.settings.xmp.rejectMode === 'none' ? 'nothing' : esc(S.settings.xmp.rejectLabel || 'red') + ' label'}. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
     <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of every photo with its decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
     <div id="eOut"></div>
     <div class="acts"><button class="btn" id="eMore">More export options</button><button class="btn" id="eClose">Close</button></div>`, (b, close) => {
-    const title = () => { b.querySelector('#eTitle').textContent = `Export ${fmtN(sel().length)} selected photo${sel().length === 1 ? '' : 's'}`; };
+    const title = () => { const n = sel().length; b.querySelector('#eTitle').textContent = `Export ${fmtN(n)} ${which() === 'hl' ? 'highlighted' : 'selected'} photo${n === 1 ? '' : 's'}`; };
     title();
-    const m = b.querySelector('#eMaybe'); m && (m.onchange = title);
+    b.querySelector('#eWhich').onchange = title;
     const out = b.querySelector('#eOut');
     const progress = () => { out.innerHTML = '<div class="prog"><i></i></div>'; api.onExportProgress((n, t) => { const i = out.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; }); };
     b.querySelector('#eClose').onclick = close;
@@ -326,8 +336,8 @@ export function openExportWindow() {
       const list = S.items.filter(it => it.a || it.flag);
       const raws = list.filter(it => it.files.some(f => RAW_RE.test(f.path))).length;
       progress();
-      const withMaybe = m && m.checked;
-      const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && it.flag === 0 && it.maybe ? 1 : effFlag(it) })), S.settings.xmp);
+      const withMaybe = which() === 'maybe';
+      const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && isMaybe(it) ? 1 : effFlag(it) })), S.settings.xmp);
       logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (Ctrl+A), then Metadata › Read Metadata from Files.</p>`;
     };

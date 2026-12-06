@@ -1,6 +1,6 @@
 // Workspace rendering: status strip, sidebar, virtual grid / list, right panel.
 import { S, $, $$, esc, icon, fmtN, pct, fmtDur, fmtTime, fmtShutter, fmtBytes, thumbUrl, previewUrl, displayName, on, emit, toast } from './state.js';
-import { current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
+import { albumSummary, current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
 import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
@@ -216,9 +216,9 @@ export function renderStatus() {
   }
   const keepN = modeOf() === 'manual' ? st.picks : st.aiKeep, rejN = modeOf() === 'manual' ? st.rejects : st.aiReject;
   el.innerHTML = head
-    + statHtml(modeOf() === 'manual' ? 'Picks' : 'Best Photos', '', `${icon('check')}${fmtN(keepN)}`, '')
+    + statHtml('Selected', '', `${icon('check')}${fmtN(keepN)}`, '')
     + (modeOf() === 'manual' ? '' : statHtml('Maybe', '', `<span style="color:#93c5fd;display:flex;font-weight:800">?</span>${fmtN(st.maybe)}`))
-    + statHtml('Rejected', '', `<span style="color:var(--rej);display:flex">${icon('x')}</span>${fmtN(rejN)}`)
+    + statHtml('Not selected', '', `<span style="color:var(--rej);display:flex">${icon('x')}</span>${fmtN(rejN)}`)
     + statHtml('Duplicates', 'copy', `${icon('copy')}${fmtN(st.groups)}`)
     + statHtml('Blurry', '', `<span style="color:var(--blur);display:flex">${icon('focus')}</span>${fmtN(st.blurry)}`)
     + `<button class="btn outline" id="sReview">Review Results</button><button class="btn gold" id="sExport">${icon('export')}Export</button>`;
@@ -274,11 +274,13 @@ function renderProjectPanel() {
   const done = st.analysed === st.total && !S.run.active;
   const row = (l, v) => `${done ? icon('check') : `<span></span>`}<span>${l}</span><b class="${st.analysed ? '' : 'na'}">${st.analysed ? fmtN(v) : '—'}</b>`;
   const m = MODES[p.mode] || MODES.assisted;
+  const sm = albumSummary(); // same counts as the sidebar and the export window (AI suggestions included)
   el.innerHTML = `<h4>Project Summary</h4>
   <div class="kv"><span>Total Photos</span><b>${fmtN(st.total)}</b>
-    <span class="g">Selected (Keep)</span><b class="g">${fmtN(st.picks)} (${pct(st.picks, st.total)}%)</b>
-    <span>Rejected</span><b>${fmtN(st.rejects)} (${pct(st.rejects, st.total)}%)</b>
-    <span>Unreviewed</span><b>${fmtN(st.unreviewed)}</b>
+    <span class="g">Selected</span><b class="g">${fmtN(sm.selected)} (${pct(sm.selected, st.total)}%)</b>
+    ${sm.maybe ? `<span>Maybe</span><b>${fmtN(sm.maybe)}</b>` : ''}
+    <span>Not selected</span><b>${fmtN(sm.rejected)} (${pct(sm.rejected, st.total)}%)</b>
+    <span title="Photos you picked, rejected or confirmed yourself">Checked by you</span><b>${fmtN(st.picks + st.rejects)}</b>
     <span>Analysed</span><b>${fmtN(st.analysed)}${st.failed ? ` · ${st.failed} failed` : ''}</b>
     <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
   <h4>AI Analysis</h4>
@@ -290,17 +292,14 @@ function renderProjectPanel() {
   <div class="target"><span>Target keeps</span><input type="number" min="0" step="10" id="target" value="${p.target || ''}" placeholder="None"><span class="note">optional</span></div>
   ${S.scoreInfo && S.scoreInfo.targetNote ? `<p class="note">${esc(S.scoreInfo.targetNote)}</p>` : ''}
   <div class="target"><span>Profile</span><div class="dd" style="flex:1"><select id="profSel" style="width:100%;height:40px;font-size:15px">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
-  <div class="exportbar"><button class="btn gold" id="xmpBtn"><span class="tagic">${icon('tag')}</span>Export to Lightroom</button><button class="btn gold caret" id="xmpCaret" aria-label="Export options">${icon('chev')}</button></div>
-  <button class="btn wide" id="expSel">${icon('export')}Export Selected</button>
-  <p class="note" style="margin-top:10px">Lightroom export writes XMP sidecars (rating and colour label) next to RAW files. Originals are never modified.</p>`;
+  <button class="btn gold wide" id="expOpen">${icon('export')}Export Selected</button>
+  <p class="note" style="margin-top:10px">Send to Lightroom Classic, copy to a folder or write rating files. Originals are never modified.</p>`;
   $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { p.preference = b.dataset.pref; markDirty(); rescore(); refresh(); });
   $('#target').onchange = e => { p.target = Math.max(0, parseInt(e.target.value, 10) || 0); markDirty(); rescore(); refresh(); };
   $('#profSel').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); rescore(); refresh(); toast('Profile: ' + e.target.selectedOptions[0].textContent); };
-  $('#xmpBtn').onclick = () => emit('xmp', 'flagged');
-  $('#xmpCaret').onclick = () => emit('page', 'export');
-  $('#expSel').onclick = () => emit('page', 'export');
+  $('#expOpen').onclick = () => emit('exportWindow');
 }
 function setMode(mode) {
   const p = S.project; modesOpen = false;

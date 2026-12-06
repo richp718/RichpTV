@@ -48,7 +48,7 @@ const shot = (w, n) => w.screenshot({ path: path.join(outDir, n + '.png') });
   console.log('keyboard', JSON.stringify(kb), 'undo stack', await w.evaluate(() => window.__cull.S.undo.length));
   for (const p of ['home', 'profiles', 'settings', 'help']) { await w.click(`#tabs [data-page=${p}]`); await w.waitForTimeout(700); await shot(w, '09-' + p); }
   await w.click('#tabs [data-page=cull]');
-  await w.click('#snav [data-cat=export]'); await w.waitForTimeout(500); await shot(w, '10-export');
+  await w.click('#snav [data-cat=export]'); await w.waitForTimeout(500); await shot(w, '10-export'); await w.keyboard.press('Escape'); await w.evaluate(() => window.__cull.showPage('export')); await w.waitForTimeout(300);
   // Switch to automatic mode, then export sidecars and copies through the same API the UI uses
   await w.evaluate(() => { const c = window.__cull; c.S.project.mode = 'auto'; c.rescore(); c.refresh(); });
   const ex = await w.evaluate(async dest => {

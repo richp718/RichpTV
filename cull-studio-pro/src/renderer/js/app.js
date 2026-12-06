@@ -29,7 +29,7 @@ function showPage(page) {
   renderSide();
 }
 function setCat(cat) {
-  if (cat === 'export') return showPage('export');
+  if (cat === 'export') return emit('exportWindow');
   S.cat = cat; S.chip = null;
   if (cat === 'review') S.sort = 'conf';
   else if (S.sort === 'conf') S.sort = 'score';
