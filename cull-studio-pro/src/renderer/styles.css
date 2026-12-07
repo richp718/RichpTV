@@ -600,6 +600,8 @@ html.simple .toolbar { padding-top: 6px; }
 /* First-launch chooser */
 #welcome { position: fixed; inset: var(--tbh, 0px) 0 0 0; z-index: 900; display: grid; place-items: center; overflow: auto; background: radial-gradient(1200px 600px at 50% -10%, var(--acc-glow, #8b6cff33), transparent), var(--bg); }
 #welcome .wbox { display: flex; flex-direction: column; align-items: center; padding: 30px; -webkit-app-region: no-drag; }
+#welcome .wclose { position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line, #333); background: transparent; color: var(--ink2, #aaa); font-size: 15px; cursor: pointer; }
+#welcome .wclose:hover { color: var(--ink, #fff); background: var(--hover, #ffffff14); }
 #welcome .wlogo { width: 64px; height: 64px; margin-bottom: 14px; }
 #welcome h1 { margin: 0; font-size: 38px; font-weight: 700; letter-spacing: -.5px; }
 #welcome h1 span { color: var(--gold); }

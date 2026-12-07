@@ -11,8 +11,22 @@ const vis = (w, sel) => w.evaluate(s => { const e = document.querySelector(s); r
   const old = path.join(outDir, 'old'); fs.mkdirSync(old, { recursive: true });
   fs.writeFileSync(path.join(old, 'settings.json'), JSON.stringify({ theme: 'dark', lastProject: null }));
   let app = await launch(old); let w = await app.firstWindow(); await w.waitForTimeout(1200);
-  ok('existing users do not see the welcome screen', await w.locator('#welcome').count() === 0);
-  ok('existing users start in Pro mode', await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro' && !await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  ok('existing users see the welcome screen once after updating', await w.locator('#welcome').isVisible());
+  ok('existing users are still in Pro mode behind it', await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro' && !await w.evaluate(() => document.documentElement.classList.contains('simple')));
+  ok('first time it has no close button (a choice is needed)', await w.locator('#welcome #wClose2').count() === 0);
+  await w.locator('#welcome #wPro').click(); await w.waitForTimeout(400);
+  await app.close();
+  app = await launch(old); w = await app.firstWindow(); await w.waitForTimeout(1200);
+  ok('...and not again after that', await w.locator('#welcome').count() === 0);
+  // Settings > Workspace shows it again, closable
+  await w.evaluate(() => window.__cull.showPage('settings')); await w.waitForTimeout(300);
+  await w.locator('#sWelcome').click(); await w.waitForTimeout(300);
+  ok('Settings can show the welcome screen again', await w.locator('#welcome').isVisible() && await w.locator('#welcome #wClose2').isVisible());
+  await w.keyboard.press('Escape'); await w.waitForTimeout(200);
+  ok('Esc closes it without changing mode', await w.locator('#welcome').count() === 0 && await w.evaluate(() => window.__cull.S.settings.uiMode) === 'pro');
+  await w.locator('#sWelcome').click(); await w.waitForTimeout(300);
+  await w.locator('#welcome #wVideo').click(); await w.waitForTimeout(800);
+  ok('picking Video from it switches to Video Mode', await w.locator('#welcome').count() === 0 && await w.evaluate(() => window.__cull.S.settings.uiMode) === 'video' && await w.evaluate(() => window.__cull.S.settings.photoMode) === 'pro');
   await app.close();
 
   // First launch: the welcome screen asks Simple / Pro / Video, once.

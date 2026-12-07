@@ -1,5 +1,6 @@
 // Projects, Culling Profiles, Settings, Help and Export pages.
 import { checkForUpdates } from './update.js';
+import { showWelcome } from './welcome.js';
 import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayName, toast, modal, confirmBox, promptBox, uid, on, emit } from './state.js';
 import { save, rescore, refresh, markDirty, activeProfile, logActivity } from './actions.js';
 import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
@@ -115,6 +116,7 @@ export async function renderSettings() {
     <div class="field"><span>Accent colour</span><div class="in"><select id="sAccent"><option value="violet" ${(s.accent || 'violet') === 'violet' ? 'selected' : ''}>Purple</option><option value="gold" ${s.accent === 'gold' ? 'selected' : ''}>Gold</option></select></div></div>
     <div class="field"><span>Automatic saving</span><div class="in"><input type="checkbox" id="sAuto" ${s.autosave ? 'checked' : ''}><span>every</span><input type="number" id="sAutoS" min="1" max="120" value="${s.autosaveSec}" style="max-width:90px"><span>seconds after a change</span></div></div>
     <div class="field"><span>Next photo after flagging</span><div class="in"><input type="checkbox" id="sAdv" ${s.advance !== false ? 'checked' : ''}></div></div>
+    <div class="field"><span>Welcome screen<small>Choose between Simple, Pro and Video Mode</small></span><div class="in"><button class="btn" id="sWelcome">Show welcome screen</button></div></div>
   </div>
   <div class="card2"><h3>Keyboard shortcuts</h3><p class="note">Click a key, then press the new key. Esc cancels.</p>
     <div class="keys" style="margin-top:10px">${Object.keys(NAMES).map(a => `<div class="k"><span>${NAMES[a]}</span><button data-k="${a}">${esc(keyLabel(keys[a]))}</button></div>`).join('')}</div>
@@ -160,6 +162,7 @@ export async function renderSettings() {
     };
     document.addEventListener('keydown', onKey, true);
   });
+  $('#sWelcome').onclick = () => showWelcome({ again: true });
   $('#sKeysReset').onclick = async () => { await set({ shortcuts: {} }); renderSettings(); };
   $('#sAutoUpd').onchange = e => set({ autoUpdate: e.target.checked });
   $('#sCheck').onclick = () => { $('#sUpdMsg').textContent = 'Checking…'; checkForUpdates(true); };
