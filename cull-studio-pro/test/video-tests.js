@@ -33,7 +33,7 @@ async function t(name, fn) { try { await fn(); pass++; console.log('  ok  ', nam
     pan: mk('pan.mp4', 6, `crop=1280:720:'40+100*t':180,${N}`),
     shaky: mk('shaky.mp4', 6, `crop=1280:720:${SHAKE},${N}`),
     blurry: mk('blurry.mp4', 6, `crop=1280:720:320:180,gblur=sigma=5,${N}`),
-    dark: mk('dark.mp4', 6, `crop=1280:720:320:180,eq=brightness=-0.42,${N}`),
+    dark: mk('dark.mp4', 6, `crop=1280:720:320:180,lutyuv=y=val*0.3,${N}`),
     short: mk('short.mp4', 1, `crop=1280:720:320:180,${N}`),
     mixed: mk('mixed.mp4', 10, `crop=1280:720:'if(lt(t,4),320+14*sin(2*PI*5*t)+9*sin(2*PI*3.3*t+1),320)':'if(lt(t,4),180+10*sin(2*PI*4.1*t),180)',${N}`),
     prores: mk('prores.mov', 4, `crop=1280:720:320:180,${N}`, ['-c:v', 'prores_ks', '-profile:v', '0'])
