@@ -3,6 +3,8 @@
 import { S, $, esc, icon, fmtN, fmtDate, fmtDur, toast, modal, on, emit } from './state.js';
 import { albumSummary } from './actions.js';
 import { newProject, openProject, renameProject, deleteProject, analyse } from './project.js';
+import { applyUiMode } from './simple.js';
+import { VS, openVideoAlbum, closeVideoAlbum, videoSummary, saveVideo } from './vmode.js';
 
 const api = window.api;
 let albums = [], q = '', loading = false;
@@ -26,12 +28,14 @@ function ago(t) {
 // Live numbers for the open album, saved numbers for the others.
 function sumOf(a) {
   if (S.project && a.id === S.project.id) return { ...albumSummary(), live: true };
+  if (VS.album && a.id === VS.album.id) return { ...videoSummary(), live: true };
   return a.summary || { total: a.total, analysed: a.analysed, selected: a.picks, rejected: a.rejects, maybe: 0, stacks: 0 };
 }
 function statusOf(a) {
   if (a.broken) return { cls: 'bad', txt: 'Unreadable' };
   const s = sumOf(a);
   if (!s.total) return { cls: 'new', txt: 'Empty' };
+  if (VS.album && a.id === VS.album.id && VS.run.active) return { cls: 'run', txt: `Culling ${Math.floor(s.analysed / s.total * 100)}%` };
   if (S.project && a.id === S.project.id && S.run.active) return { cls: 'run', txt: `Culling ${Math.floor(s.analysed / s.total * 100)}%` };
   if (s.analysed >= s.total) return { cls: 'ok', txt: 'Culled' };
   if (s.analysed > 0) return { cls: 'run', txt: `${Math.floor(s.analysed / s.total * 100)}% culled` };
@@ -62,8 +66,8 @@ export async function renderHome(reload = true) {
       ${view === 'grid' ? `<div class="agrid">
         <button class="acard new" id="aNew"><div>${icon('plus')}<b>New album</b><span>Choose a shoot folder</span></div></button>
         ${shown.map(a => { const st = statusOf(a), s = sumOf(a); return `<div class="acard ${S.project && S.project.id === a.id ? 'cur' : ''}" data-open="${a.id}" tabindex="0">
-          <div class="acv" style="${a.coverId ? `background-image:url('csp://cache/${a.id}/thumb/${a.coverId}.jpg')` : ''}">${a.coverId ? '' : icon('folder')}<span class="abadge ${st.cls}">${st.cls === 'ok' ? icon('check') : ''}${esc(st.txt)}</span></div>
-          <div class="aft">${icon('folder')}<div><b title="${esc(a.name)}">${esc(a.name)}</b><span>${fmtN(s.total)} images${s.analysed >= s.total && s.total ? ` · ${fmtN(s.selected)} selected` : ''}</span></div><button class="ib dots" data-menu="${a.id}" aria-label="Album actions">${icon('dots')}</button></div></div>`; }).join('')}
+          <div class="acv" style="${a.coverId ? `background-image:url('csp://cache/${a.id}/thumb/${a.coverId}.jpg')` : ''}">${a.coverId ? '' : icon(a.kind === 'video' ? 'video' : 'folder')}${a.kind === 'video' ? '<span class="akind">Video</span>' : ''}<span class="abadge ${st.cls}">${st.cls === 'ok' ? icon('check') : ''}${esc(st.txt)}</span></div>
+          <div class="aft">${icon(a.kind === 'video' ? 'video' : 'folder')}<div><b title="${esc(a.name)}">${esc(a.name)}</b><span>${fmtN(s.total)} ${a.kind === 'video' ? 'clips' : 'images'}${s.analysed >= s.total && s.total ? ` · ${fmtN(s.selected)} selected` : ''}</span></div><button class="ib dots" data-menu="${a.id}" aria-label="Album actions">${icon('dots')}</button></div></div>`; }).join('')}
       </div>` : `<div class="alist"><div class="arow hd"><span></span><span>Album</span><span>Shoot date</span><span class="num">Photos</span><span class="num">Selected</span><span class="num">Rejected</span><span>Status</span><span></span></div>
         ${shown.map(a => { const st = statusOf(a), s = sumOf(a); return `<div class="arow ${S.project && S.project.id === a.id ? 'cur' : ''}" data-open="${a.id}" tabindex="0"><span class="th" style="${a.coverId ? `background-image:url('csp://cache/${a.id}/thumb/${a.coverId}.jpg')` : ''}"></span><b>${esc(a.name)}</b><span>${a.shootDate ? fmtDate(a.shootDate) : '—'}</span><span class="num">${fmtN(s.total)}</span><span class="num" style="color:var(--keep)">${fmtN(s.selected)}</span><span class="num" style="color:var(--rej)">${fmtN(s.rejected)}</span><span><span class="abadge inl ${st.cls}">${esc(st.txt)}</span></span><button class="ib dots" data-menu="${a.id}" aria-label="Album actions">${icon('dots')}</button></div>`; }).join('')}
         <button class="btn" id="aNew" style="margin-top:12px">${icon('plus')}New album</button></div>`}
@@ -75,7 +79,16 @@ export async function renderHome(reload = true) {
   renderHomeSide();
 }
 
+function nextStepVideo() {
+  const V = VS, go = () => emit('page', 'cull');
+  if (!V.album) return { t: 'Choose your clips', d: 'Pick the folder with your video clips. Every clip is checked on this computer for shake, focus, light and closed eyes.', b: 'Create Video Album', go: newProject };
+  const s = videoSummary();
+  if (V.run.active) return { t: `Culling ${V.album.name}`, d: `Clip ${V.run.done + 1} of ${V.run.total}. You can start reviewing while it works.`, b: 'Watch Progress', go };
+  if (s.selected) return { t: `${fmtN(s.selected)} clip${s.selected === 1 ? '' : 's'} ready`, d: `${V.album.name} is culled. Check the best moments, then export the clips.`, b: 'Review & Export', go };
+  return { t: 'Review the clips', d: 'Nothing is selected yet. Go through the clips.', b: 'Start Review', go };
+}
 function nextStep() {
+  if (S.settings.uiMode === 'video') return nextStepVideo();
   if (!albums.length && !S.project) return { t: 'Create your first album', d: 'Choose the folder from a shoot. Cull Studio Pro analyses every photo on this computer.', b: 'Create New Album', go: newProject };
   if (!S.project) return { t: 'Open an album', d: 'Pick an album below to continue culling.', b: 'Open Latest Album', go: () => albums[0] && open(albums[0].id) };
   const s = albumSummary();
@@ -89,25 +102,28 @@ const ACT_ICON = { cull: 'check', new: 'plus', export: 'export', lr: 'export' };
 export function renderHomeSide() {
   const el = $('#hside'); if (!el) return;
   const ns = nextStep();
-  const s = S.project ? albumSummary() : null;
+  const vid = S.settings.uiMode === 'video';
+  const cur = vid ? VS.album : S.project;
+  const s = cur ? (vid ? videoSummary() : albumSummary()) : null;
   const pct = s && s.total ? Math.floor(s.analysed / s.total * 100) : 0;
   const acts = (S.settings.activity || []).slice(0, 3);
-  const dis = S.project ? '' : 'disabled';
+  const dis = cur ? '' : 'disabled';
   el.innerHTML = `
     <div class="hcard assist"><div class="ah">${icon('sparkle')}<div><h3>${esc(ns.t)}</h3><p>${esc(ns.d)}</p></div></div><button class="btn acc wide" id="hNext">${icon('sparkle')}${esc(ns.b)}</button></div>
     <div class="hcard"><h3>Quick Actions</h3><div class="qa">
       <button data-qa="cull" ${dis}>${icon('check')}<span>Cull</span></button>
       <button data-qa="review" ${dis}>${icon('check-sq')}<span>Review</span></button>
-      <button data-qa="compare" ${dis}>${icon('compare')}<span>Compare</span></button>
+      ${vid ? '' : `<button data-qa="compare" ${dis}>${icon('compare')}<span>Compare</span></button>`}
       <button data-qa="export" ${dis}>${icon('export')}<span>Export</span></button></div></div>
-    <div class="hcard"><h3>Progress</h3>${s ? `<p class="sub">Current album: <b>${esc(S.project.name)}</b></p>
+    <div class="hcard"><h3>Progress</h3>${s ? `<p class="sub">Current album: <b>${esc(cur.name)}</b></p>
       <div class="pbar"><span>Fast Culling</span><i><b style="width:${pct}%"></b></i><em>${pct}%</em>${pct === 100 ? `<span class="okc">${icon('check')}</span>` : ''}</div>
-      <div class="ptab"><span>Total images</span><b>${fmtN(s.total)}</b><span>Selected</span><b style="color:var(--keep)">${fmtN(s.selected)}</b><span>Maybe</span><b style="color:#93c5fd">${fmtN(s.maybe)}</b><span>Rejected</span><b style="color:var(--rej)">${fmtN(s.rejected)}</b><span>Duplicate stacks</span><b>${fmtN(s.stacks)}</b>${S.project.analysisMs ? `<span>Culling time</span><b>${fmtDur(S.project.analysisMs)}</b>` : ''}</div>` : '<p class="sub">No album open.</p>'}</div>
+      <div class="ptab"><span>${vid ? 'Total clips' : 'Total images'}</span><b>${fmtN(s.total)}</b><span>Selected</span><b style="color:var(--keep)">${fmtN(s.selected)}</b><span>Maybe</span><b style="color:#93c5fd">${fmtN(s.maybe)}</b><span>Rejected</span><b style="color:var(--rej)">${fmtN(s.rejected)}</b>${vid ? '' : `<span>Duplicate stacks</span><b>${fmtN(s.stacks)}</b>`}${cur.analysisMs ? `<span>Culling time</span><b>${fmtDur(cur.analysisMs)}</b>` : ''}</div>` : '<p class="sub">No album open.</p>'}</div>
     <div class="hcard"><div class="rh"><h3>Recent Activity</h3>${(S.settings.activity || []).length > 3 ? '<button class="link" id="hAll">View all</button>' : ''}</div>
       ${acts.length ? acts.map(actHtml).join('') : '<p class="sub">Culling, exports and new albums will show here.</p>'}</div>`;
   $('#hNext').onclick = ns.go;
   el.querySelectorAll('[data-qa]').forEach(b => b.onclick = () => {
     const a = b.dataset.qa;
+    if (vid) { emit('page', 'cull'); if (a === 'export') setTimeout(() => { const b = document.querySelector('#vExp'); b && !b.disabled && b.click(); }, 50); return; }
     if (a === 'cull') emit('page', 'cull');
     if (a === 'review') { emit('page', 'cull'); emit('cat', 'review'); }
     if (a === 'compare') { emit('page', 'cull'); emit('cat', 'dups'); }
@@ -117,10 +133,20 @@ export function renderHomeSide() {
 }
 function actHtml(a) { return `<div class="act"><span class="ai ${a.kind}">${icon(ACT_ICON[a.kind] || 'check')}</span><div><b>${esc(String(a.title || "").replace(/^AI culling/, "Culling"))}</b><span>${esc(a.detail || '')} · ${ago(a.at)}</span></div></div>`; }
 
-async function open(id) { if (S.project && S.project.id === id) { emit('page', 'cull'); return; } if (await openProject(id)) emit('page', 'cull'); }
+async function open(id) {
+  const a = albums.find(x => x.id === id);
+  if (a && a.kind === 'video') { // video albums open in Video Mode
+    if (S.settings.uiMode !== 'video') { S.settings = await api.settings.set({ uiMode: 'video', photoMode: S.settings.uiMode }); applyUiMode(); }
+    if (!(VS.album && VS.album.id === id)) await openVideoAlbum(id);
+    emit('page', 'cull'); return;
+  }
+  if (S.settings.uiMode === 'video') { await saveVideo(); S.settings = await api.settings.set({ uiMode: S.settings.photoMode || 'pro' }); applyUiMode(); }
+  if (S.project && S.project.id === id) { emit('page', 'cull'); return; }
+  if (await openProject(id)) emit('page', 'cull');
+}
 function bind(el) {
   $('#hNew').onclick = newProject; $('#aNew').onclick = newProject;
-  $('#hExp').onclick = () => S.project ? emit('exportWindow') : toast('Open an album first');
+  $('#hExp').onclick = () => S.settings.uiMode === 'video' ? emit('page', 'cull') : S.project ? emit('exportWindow') : toast('Open an album first');
   $('#hProf').onclick = () => emit('page', 'profiles');
   const box = $('#aSearchBox'), inp = $('#aSearch');
   $('#aSearchBtn').onclick = () => { box.classList.add('open'); inp.focus(); };
@@ -148,9 +174,9 @@ function albumMenu(btn, a) {
     const act = e.target.closest('[data-a]'); if (!act) return;
     close();
     if (act.dataset.a === 'open') open(a.id);
-    if (act.dataset.a === 'rename') { await renameProject(a.id, a.name); renderHome(); }
+    if (act.dataset.a === 'rename') { if (VS.album && VS.album.id === a.id) await saveVideo(true); await renameProject(a.id, a.name); if (VS.album && VS.album.id === a.id) VS.album.name = (await api.projects.load(a.id)).project.name; renderHome(); }
     if (act.dataset.a === 'folder') a.folders && a.folders[0] && api.shell.open(a.folders[0]);
-    if (act.dataset.a === 'delete') { await deleteProject(a.id, a.name); renderHome(); }
+    if (act.dataset.a === 'delete') { const was = VS.album && VS.album.id === a.id; await deleteProject(a.id, a.name); if (was && !(await api.projects.list()).some(x => x.id === a.id)) await closeVideoAlbum(a.id); renderHome(); }
   };
 }
 
@@ -167,6 +193,6 @@ export function renderTitleProgress() {
 
 let tq = 0;
 const later = () => { if (tq) return; tq = setTimeout(() => { tq = 0; renderTitleProgress(); if (S.page === 'home') renderHomeSide(); }, 400); };
-on('progress', later); on('scored', later); on('items', later); on('activity', later);
+on('progress', later); on('vprogress', later); on('scored', later); on('items', later); on('activity', later);
 on('project', () => { renderTitleProgress(); });
 on('projects', () => { if (S.page === 'home') renderHome(); });

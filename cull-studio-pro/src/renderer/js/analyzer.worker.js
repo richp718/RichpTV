@@ -318,6 +318,14 @@ self.onmessage = async e => {
   if (m.type === 'init') {
     await init(m.cfg);
     self.postMessage({ type: 'ready', backend, glRenderer, mlError });
+  } else if (m.type === 'faces') { // Video Mode: faces and eyes on one frame grabbed from a clip
+    try {
+      if (!landmarker) throw new Error('face model not available');
+      const bmp = await createImageBitmap(await (await fetch(m.url)).blob());
+      const cv = new OffscreenCanvas(bmp.width, bmp.height); cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+      const faces = await detectFaces(cv, cv.width, cv.height);
+      self.postMessage({ type: 'faces', id: m.id, faces: faces.map(f => ({ b: f.b.map(v => +v.toFixed(3)), bl: +f.bl.toFixed(3), br: +f.br.toFixed(3), ear: f.ear && f.ear.map(v => +v.toFixed(3)) })) });
+    } catch (err) { self.postMessage({ type: 'faces', id: m.id, faces: null, error: String(err && err.message || err) }); }
   } else if (m.type === 'job') {
     try { self.postMessage({ type: 'result', id: m.job.id, ...(await analyse(m.job)) }); }
     catch (err) { self.postMessage({ type: 'error', id: m.job.id, error: String(err && err.message || err) }); }

@@ -46,11 +46,26 @@ jobs:
           npm ci
           pip install pillow
 
+      - name: Get ffmpeg for Video Mode (LGPL build, shipped as separate programs + DLLs)
+        run: |
+          curl -fsSL --retry 4 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip
+          sha256sum ff.zip
+          unzip -q ff.zip -d ff
+          rm -rf vendor/ffmpeg && mkdir -p vendor/ffmpeg
+          cp ff/*/bin/ffmpeg.exe ff/*/bin/ffprobe.exe ff/*/bin/*.dll vendor/ffmpeg/
+          cp ff/*/LICENSE.txt vendor/ffmpeg/LICENSE.txt
+          vendor/ffmpeg/ffmpeg.exe -hide_banner -version | head -2 | tee vendor/ffmpeg/VERSION.txt
+          echo "Source code: https://github.com/FFmpeg/FFmpeg (build scripts: https://github.com/BtbN/FFmpeg-Builds)" >> vendor/ffmpeg/VERSION.txt
+          vendor/ffmpeg/ffmpeg.exe -hide_banner -encoders | grep -E "libvpx|libvorbis|libopus|h264_mf|prores_ks|mpeg4" || true
+          du -sh vendor/ffmpeg
+          rm -rf ff ff.zip
+
       - name: Unit tests (on Windows)
         run: |
           python test/make-fixtures.py test/sample-images test/fixtures
           FIXTURES=test/fixtures npm test
           node test/portable-swap-test.js
+          CSP_FFMPEG_DIR=vendor/ffmpeg node test/video-tests.js
 
       - name: Set version
         run: |

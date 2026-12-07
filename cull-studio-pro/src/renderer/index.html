@@ -22,7 +22,7 @@
       <button data-page="help"><svg><use href="#i-help"/></svg>Help</button>
     </nav>
     <div class="drag"></div>
-    <div class="uimode" id="uiMode" title="Simple: three easy steps. Pro: every control. Video: coming soon."><button data-mode="simple">Simple</button><button data-mode="pro">Pro</button><button data-mode="video" disabled title="Video Mode is coming soon">Video</button></div>
+    <div class="uimode" id="uiMode" title="Simple: three easy steps. Pro: every control. Video: cull clips."><button data-mode="simple">Simple</button><button data-mode="pro">Pro</button><button data-mode="video">Video</button></div>
     <button class="tprog" id="tProg" hidden></button>
     <button class="updbtn" id="updBtn" hidden></button>
     <div class="winctl">
@@ -98,6 +98,7 @@
       <section class="page" id="pg-settings" hidden></section>
       <section class="page" id="pg-help" hidden></section>
       <section class="page" id="pg-export" hidden></section>
+      <section class="page vpage" id="pg-video" hidden></section>
     </main>
 
     <aside class="right" id="right">
@@ -140,6 +141,9 @@
     </symbol>
     <symbol id="i-aperture" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="url(#gold)"/><circle cx="32" cy="32" r="24" fill="#16171a"/><g fill="url(#gold)"><path d="M32 9l9 14H23z" transform="rotate(0 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(60 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(120 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(180 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(240 32 32)"/><path d="M32 9l9 14H23z" transform="rotate(300 32 32)"/></g><circle cx="32" cy="32" r="7" fill="#16171a"/></symbol>
     <symbol id="i-binoc" viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="4"/><circle cx="17.5" cy="15.5" r="4"/><path d="M10.5 15h3M4 12l2-7h3v6M20 12l-2-7h-3v6"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M3 10h18"/></symbol>
     <symbol id="i-profile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18.5c1.5-2.5 3.3-3.5 5.5-3.5s4 1 5.5 3.5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/></symbol>

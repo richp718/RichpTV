@@ -4,3 +4,4 @@ test/fixtures/
 test/out/
 *.log
 !build/
+vendor/ffmpeg/

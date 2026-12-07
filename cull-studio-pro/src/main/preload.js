@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld('api', {
   exportXmp: (items, map) => inv('export:xmp', items, map),
   exportCopy: (items, opts) => inv('export:copy', items, opts),
   exportCsv: (file, header, rows) => inv('export:csv', file, header, rows),
+  video: {
+    available: () => inv('video:available'), scan: folders => inv('video:scan', folders), analyse: (pid, clip) => inv('video:analyse', pid, clip),
+    cancel: id => inv('video:cancel', id), poster: (pid, clip, t) => inv('video:poster', pid, clip, t), preview: (pid, clip, dur) => inv('video:preview', pid, clip, dur),
+    export: (list, opts) => inv('video:export', list, opts),
+    onProgress: cb => { ipcRenderer.removeAllListeners('video:progress'); ipcRenderer.on('video:progress', (e, id, pc) => cb(id, pc)); },
+    onPreviewProgress: cb => { ipcRenderer.removeAllListeners('video:pvprogress'); ipcRenderer.on('video:pvprogress', (e, id, pc) => cb(id, pc)); }
+  },
   lr: { find: () => inv('lr:find'), pick: () => inv('lr:pick'), send: (items, opts) => inv('lr:send', items, opts) },
   onExportProgress: cb => { ipcRenderer.removeAllListeners('export:progress'); ipcRenderer.on('export:progress', (e, n, t) => cb(n, t)); },
   update: { check: () => inv('update:check'), download: () => inv('update:download'), install: () => inv('update:install'), status: () => inv('update:status'), onStatus: cb => ipcRenderer.on('update:status', (e, s) => cb(s)) }

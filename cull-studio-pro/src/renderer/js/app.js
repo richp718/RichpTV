@@ -10,6 +10,7 @@ import { initUpdates } from './update.js';
 import { renderHome, renderTitleProgress } from './home.js';
 import { applyUiMode, renderSimpleBar } from './simple.js';
 import { needsWelcome, showWelcome } from './welcome.js';
+import { initVideo, showVideo, videoKey, isVideo, saveVideo, VS, createVideoAlbum } from './vmode.js';
 
 const api = window.api;
 
@@ -18,7 +19,10 @@ function showPage(page) {
   S.page = page;
   const tab = page === 'export' ? 'cull' : page;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.page === tab));
-  for (const p of ['home', 'cull', 'projects', 'profiles', 'settings', 'help', 'export']) $('#pg-' + p).hidden = p !== page;
+  const vid = page === 'cull' && isVideo();
+  for (const p of ['home', 'cull', 'projects', 'profiles', 'settings', 'help', 'export']) $('#pg-' + p).hidden = p !== page || vid;
+  $('#pg-video').hidden = !vid;
+  $('.body').classList.toggle('vid', vid);
   $('.body').classList.toggle('noright', !['cull', 'export'].includes(page));
   $('.body').classList.toggle('home', page === 'home');
   if (page === 'home') renderHome();
@@ -27,7 +31,8 @@ function showPage(page) {
   if (page === 'settings') renderSettings();
   if (page === 'help') renderHelp();
   if (page === 'export') renderExport();
-  if (page === 'cull') { renderGrid(); renderSimpleBar(); }
+  if (page === 'cull' && !vid) { renderGrid(); renderSimpleBar(); }
+  if (vid) showVideo();
   renderSide();
 }
 function setCat(cat) {
@@ -69,6 +74,8 @@ function keyActions() {
 }
 function onKey(e) {
   if (!$('#modal').hidden || $('#welcome')) return;
+  if (videoKey(e)) return;
+  if (isVideo() && S.page === 'cull') return;
   if (e.target.matches('input, select, textarea') && !e.ctrlKey) { if (e.key === 'Escape') e.target.blur(); return; }
   const action = keyActions()[comboOf(e)];
   if (!action) return;
@@ -113,16 +120,20 @@ async function boot() {
   applyAccent();
   applyUiMode();
   $('#uiMode').querySelectorAll('button:not([disabled])').forEach(b => b.onclick = async () => {
-    S.settings = await api.settings.set({ uiMode: b.dataset.mode }); applyUiMode();
+    const m = b.dataset.mode, cur = S.settings.uiMode;
+    if (m === cur) return;
+    if (cur === 'video') await saveVideo(); else await save();
+    S.settings = await api.settings.set({ uiMode: m, ...(cur !== 'video' ? { photoMode: cur } : {}) }); applyUiMode();
   });
   document.documentElement.classList.toggle('light', S.settings.theme === 'light');
   S.mode = S.settings.mode;
   initView();
+  initVideo();
   // Title bar
   $('#wMin').onclick = () => api.win.min();
   $('#wMax').onclick = () => api.win.max();
-  $('#wClose').onclick = async () => { await save(); api.win.close(); };
-  api.win.onBeforeClose(async () => { try { await save(); } finally { api.win.close(); } });
+  $('#wClose').onclick = async () => { await save(); await saveVideo(); api.win.close(); };
+  api.win.onBeforeClose(async () => { try { await save(); await saveVideo(); } finally { api.win.close(); } });
   initUpdates();
   $$('#tabs button').forEach(b => b.onclick = () => showPage(b.dataset.page));
   $$('#snav button').forEach(b => b.onclick = () => setCat(b.dataset.cat));
@@ -161,11 +172,12 @@ async function boot() {
   startWorkers();
   // Start on Home; the last album is opened in the background so its progress shows and culling resumes.
   if (S.settings.lastProject) await openProject(S.settings.lastProject).catch(() => false);
+  if (S.settings.uiMode === 'video' && S.settings.lastVideo) await import('./vmode.js').then(m => m.openVideoAlbum(S.settings.lastVideo)).catch(() => false);
   showPage('home');
   renderTitleProgress();
   $('#tProg').onclick = () => showPage('cull');
   if (needsWelcome()) showWelcome();
   setInterval(() => { if (S.dirty && S.settings.autosave) save(); }, 30000);
-  window.__cull = { S, showWelcome, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
+  window.__cull = { S, VS, createVideoAlbum, showWelcome, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
 }
 boot();

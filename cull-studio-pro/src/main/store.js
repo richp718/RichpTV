@@ -59,7 +59,7 @@ function listProjects() {
         id: p.id, name: p.name, folders: p.folders, created: p.created, updated: p.updated, lastOpened: p.lastOpened,
         shootDate: p.shootDate || null, status: p.status, total: items.length, summary: p.summary || null, analysisMs: p.analysisMs || 0,
         picks: items.filter(i => i.flag === 1).length, rejects: items.filter(i => i.flag === -1).length,
-        analysed: items.filter(i => i.a).length, coverId: cover ? cover.id : null, profileId: p.profileId
+        analysed: items.filter(i => i.a || (p.kind === 'video' && i.err)).length, coverId: cover && (p.kind !== 'video' || cover.a) ? cover.id : null, profileId: p.profileId, kind: p.kind || 'photo'
       });
     } catch (e) { out.push({ id: f.replace(/\.json$/, ''), name: f + ' (unreadable)', broken: true, total: 0 }); }
   }

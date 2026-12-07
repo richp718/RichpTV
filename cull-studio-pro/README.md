@@ -46,13 +46,47 @@ A switch in the title bar. Same engine, two screens.
   Export button. No side panels, sorting, filters, stacks or profiles. Albums made in Simple mode
   are culled automatically. Existing installs stay in Pro.
 - **First launch:** a new install opens on a welcome screen with three choices: Simple (recommended),
-  Pro, and Video. Video Mode is shown as "Coming soon" and cannot be picked yet: video culling is not
-  built. The choice is saved, the screen is not shown again, and the Simple / Pro switch in the
-  title bar changes it later (its Video button is disabled for now).
+  Pro, and Video. The choice is saved, the screen is not shown again, and the Simple / Pro / Video
+  switch in the title bar changes it later.
 - **Professional:** the full screen, plus three per-album sliders in the right panel (0–100,
   50 = normal): **Duplicate sensitivity** (how alike shots must be to group), **Focus
   sensitivity** (how soon a photo counts as soft) and **Closed-eye sensitivity** (whether
   half-closed eyes count as closed).
+
+## Video Mode
+
+Albums of video clips, culled on this computer with the same three steps (Choose clips → Culled
+fast → Review & export). Video albums show on Home with a "Video" tag; opening one switches to
+Video Mode.
+
+- **Formats.** MP4 and MOV (H.264, H.265, ProRes…), plus MXF, MTS, AVI, MKV, WebM. Clips the
+  built-in player cannot play (for example ProRes) get a small preview copy in the cache the first
+  time they are opened.
+- **RED (.R3D) and Blackmagic RAW (.braw)** cannot be decoded without the camera makers' SDKs,
+  which are not included. Instead the app looks for the clip's **proxy file** (same name, or with
+  `_P` / `_proxy` added, anywhere in the album's folders, for example a `Proxy` folder) and checks
+  that. R3D segments (`_001.R3D`, `_002.R3D` …) count as one clip. A RAW clip without a proxy is
+  listed ("RAW without proxy") and can be selected by hand; it is exported like any other.
+- **What is measured, every second** (ffmpeg reads 12 frames a second at 320 px wide):
+  **shake** (frame-to-frame camera motion minus its smooth one-second path, so steady pans and
+  tilts do not count), **sharpness** (Laplacian spread of the sharpest tiles, compared with the
+  rest of the album), **brightness**. Every 2 seconds a 540 px frame is checked by the same face
+  model as photos for **closed eyes**.
+- **Decisions.** Each second is good / okay / bad. A clip is Selected when it has enough good
+  seconds (Keep: Fewer 6 s, Balanced 4 s, More 2 s, or 60 % of a short clip), Maybe when good +
+  okay seconds are enough, otherwise Not selected. Clips under 2 seconds are Not selected. The
+  **best moment** is the best stretch of up to 10 seconds; drag it on the timeline to change it.
+  Plain reasons are shown ("Shaky at the start", "Closed eyes at 0:38"). Fine-tune sliders for
+  shake, focus and closed eyes re-score instantly.
+- **Review.** Player with timecode (from the camera's start timecode when there is one), a timeline
+  coloured green / yellow / red, closed-eye markers, Select (P), Not selected (X), Grab still (S),
+  Set best moment (B), Space to play, J / L to jump 2 s, ← / → for the previous / next clip.
+- **Export** copies the selected clips (RAW segments and sidecars such as `.RMD` and `.sidecar`
+  included, optionally the proxies) into a folder you choose, saves the marked stills as full-size
+  JPEGs (from the proxy for RAW clips), and writes a CSV with the best-moment in / out times and
+  timecodes. Files are never overwritten (a ` (2)` copy is made). Originals are only read.
+- **Not yet:** no direct export to Premiere / Resolve / Final Cut (the CSV is a plain list), no
+  trimming of the clips themselves, no audio checks, no face recognition.
 
 ## Home screen
 
@@ -191,6 +225,8 @@ test/             unit tests, end-to-end and performance scripts, fixture genera
 npm test                                               # 18 unit tests: XMP merge, RAW preview, engine
 python3 test/make-fixtures.py test/sample-images test/fixtures
 npm run e2e                                            # drives the real app with Playwright
+node test/video-tests.js                               # 22 video tests (needs ffmpeg; CSP_FFMPEG_DIR or PATH)
+node test/e2e-video.js <clipsFolder> <out>             # Video Mode in the real app (makes test clips if empty)
 python3 test/make-scale.py <out> 1000 3000             # N photos, W px wide, with burst EXIF
 node test/e2e-perf.js <folder> <out> [killFraction]    # timing, memory, frame times; optional crash and resume
 ```
@@ -226,6 +262,10 @@ not been measured**.
   produced here.
 - **No closed-eye test photo.** The blink detection is MediaPipe's, but it was not checked
   against a real closed-eye photo here.
+- **Video Mode was tested with generated clips only** (steady, shaky, panning, blurred, dark, very
+  short, ProRes, and stand-in R3D / BRAW files with real proxies). No footage from a RED, Blackmagic
+  or other camera was available, and no real R3D or BRAW file was decoded (that needs the makers'
+  SDKs). Thresholds for shake and focus may need tuning on real footage.
 - **No face recognition.** "Important people" (for example the couple) are not identified.
   Larger, central faces count for more.
 - **Updates need a published release.** Until the workflow has been run with *publish*, the

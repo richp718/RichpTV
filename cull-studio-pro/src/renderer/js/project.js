@@ -176,6 +176,7 @@ export async function rescan(quiet) {
 }
 
 export async function newProject() {
+  if (S.settings.uiMode === 'video') return emit('newVideoAlbum');
   const dirs = await api.pickFolder({ title: 'Choose your shoot folder(s)', defaultPath: S.settings.importDir || undefined, multi: true });
   if (!dirs || !dirs.length) return;
   const name = await promptBox('New project', 'Name this project. Your photos stay where they are; nothing is moved or copied.', basename(dirs[0]), 'Create project');

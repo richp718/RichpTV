@@ -10,7 +10,9 @@ export function applyUiMode() {
   const simple = isSimple();
   document.documentElement.classList.toggle('simple', simple);
   const sw = $('#uiMode');
-  if (sw) sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === (simple ? 'simple' : 'pro')));
+  const mode = S.settings.uiMode === 'video' ? 'video' : simple ? 'simple' : 'pro';
+  document.documentElement.classList.toggle('video', mode === 'video');
+  if (sw) sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
   if (simple && S.page === 'profiles') emit('page', 'home');
   // Simple Mode starts on the Selected photos; Professional keeps whatever was open.
   if (simple && S.project && !['selected', 'maybe', 'rejected', 'all'].includes(S.cat)) emit('cat', 'selected');

@@ -9,6 +9,8 @@ const exporter = require('./exporter');
 const license = require('./license');
 const updater = require('./updater');
 const lightroom = require('./lightroom');
+const video = require('./video');
+const { Readable } = require('stream');
 
 // WebGL is needed by the face model even in CPU mode. On PCs without a usable GPU
 // Chromium may fall back to its software renderer; this switch allows that.
@@ -38,6 +40,18 @@ async function fileResponse(p, extra = {}) {
   const data = await fs.promises.readFile(p);
   return new Response(data, { headers: { 'content-type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-source, x-size', ...extra } });
 }
+// Byte ranges, so the video player can seek without reading the whole file.
+async function rangeResponse(req, p, type) {
+  const st = await fs.promises.stat(p), size = st.size;
+  const h = { 'content-type': type, 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-cache' };
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
+  if (!m || (!m[1] && !m[2])) return new Response(Readable.toWeb(fs.createReadStream(p)), { status: 200, headers: { ...h, 'content-length': String(size) } });
+  let a = m[1] ? +m[1] : size - +m[2], b = m[1] && m[2] ? +m[2] : size - 1;
+  if (a >= size || a > b) return new Response('', { status: 416, headers: { ...h, 'content-range': `bytes */${size}` } });
+  b = Math.min(b, size - 1);
+  return new Response(Readable.toWeb(fs.createReadStream(p, { start: a, end: b })), { status: 206, headers: { ...h, 'content-length': String(b - a + 1), 'content-range': `bytes ${a}-${b}/${size}` } });
+}
+const VTYPE = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/webm' };
 const notFound = (msg = 'not found') => new Response(msg, { status: 404, headers: { 'access-control-allow-origin': '*' } });
 
 async function handle(req) {
@@ -64,10 +78,22 @@ async function handle(req) {
         return await fileResponse(p, { 'x-source': 'image', 'cache-control': 'max-age=600' });
       }
     }
+    if (u.host === 'video') {
+      if (rel === 'file') { // an original clip (or its proxy), read only
+        const p = u.searchParams.get('p');
+        if (!p || !allowed(p) || !video.VIDEO.test(p)) return notFound('not in an open album');
+        return await rangeResponse(req, p, VTYPE[path.extname(p).toLowerCase()] || 'application/octet-stream');
+      }
+      const [kind, pid, name] = rel.split('/'); // prev/<projectId>/<clipId>.webm
+      if (kind !== 'prev' || !/^[a-z0-9-]+$/i.test(pid || '') || !/^[a-z0-9-]+\.(webm|mp4)$/i.test(name || '')) return notFound();
+      const f = path.join(store.cacheDir(pid), 'vp', name);
+      if (!fs.existsSync(f)) return notFound();
+      return await rangeResponse(req, f, VTYPE[path.extname(f)]);
+    }
     if (u.host === 'cache') {
       // cache/<projectId>/<kind>/<name>.jpg
       const [pid, kind, name] = rel.split('/');
-      if (!/^[a-z0-9-]+$/i.test(pid || '') || !/^(thumb|mid|big)$/.test(kind || '') || !/^[a-z0-9-]+\.jpg$/i.test(name || '')) return notFound();
+      if (!/^[a-z0-9-]+$/i.test(pid || '') || !/^(thumb|mid|big|vf)$/.test(kind || '') || !/^[a-z0-9-]+\.jpg$/i.test(name || '')) return notFound();
       const dir = path.join(store.cacheDir(pid), kind);
       const f = path.join(dir, name);
       if (req.method === 'PUT') {
@@ -188,6 +214,14 @@ function registerIpc() {
   ipcMain.handle('export:xmp', async (e, items, map) => exporter.writeSidecars(items, map, path.join(app.getPath('userData'), 'xmp-backups'), progress('export:progress')));
   ipcMain.handle('export:copy', async (e, items, opts) => exporter.copyItems(items, opts, progress('export:progress')));
   ipcMain.handle('export:csv', async (e, file, header, rows) => exporter.writeCsv(file, header, rows));
+  // Video Mode
+  ipcMain.handle('video:available', () => video.available());
+  ipcMain.handle('video:scan', async (e, folders) => video.scan(folders));
+  ipcMain.handle('video:analyse', async (e, pid, clip) => { try { return await video.analyse(clip, store.cacheDir(pid), pc => win.webContents.send('video:progress', clip.id, pc)); } catch (err) { return { error: err.message, code: err.code || null }; } });
+  ipcMain.handle('video:cancel', (e, id) => (id ? video.cancel(id) : video.cancelAll(), true));
+  ipcMain.handle('video:poster', async (e, pid, clip, t) => { await video.poster(clip, store.cacheDir(pid), t); return true; });
+  ipcMain.handle('video:preview', async (e, pid, clip, dur) => { const f = await video.preview(clip, store.cacheDir(pid), pc => win.webContents.send('video:pvprogress', clip.id, pc), dur); return `csp://video/prev/${pid}/${path.basename(f)}`; });
+  ipcMain.handle('video:export', async (e, list, opts) => video.exportClips(list, opts, progress('export:progress')));
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:download', () => updater.download());
   ipcMain.handle('update:install', () => updater.install());

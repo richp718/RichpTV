@@ -20,8 +20,8 @@ const vis = (w, sel) => w.evaluate(s => { const e = document.querySelector(s); r
   app = await launch(wp); w = await app.firstWindow();
   await w.setViewportSize({ width: 1672, height: 941 }); await w.waitForTimeout(1200);
   ok('a new install shows the welcome screen', await w.locator('#welcome').isVisible());
-  ok('Video Mode is marked Coming soon and cannot be picked', /Coming soon/.test(await w.locator('#welcome .wcard.off').textContent()) && await w.locator('#welcome .wcard.off button').isDisabled());
-  ok('the title bar Video switch is disabled', await w.locator('#uiMode [data-mode=video]').isDisabled());
+  ok('Video Mode can be picked', await w.locator('#welcome #wVideo').isEnabled() && !/Coming soon/.test(await w.locator('#welcome').textContent()));
+  ok('the title bar has Simple, Pro and Video', await w.locator('#uiMode button:not([disabled])').count() === 3);
   const wb = await w.locator('#welcome .wbox').boundingBox();
   ok('welcome screen fits the window', wb && wb.y >= 0 && wb.y + wb.height <= 941);
   await w.screenshot({ path: path.join(outDir, 'w0-welcome.png') });

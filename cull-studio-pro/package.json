@@ -30,7 +30,7 @@
   "build": {
     "appId": "app.cullstudiopro.desktop",
     "productName": "Cull Studio Pro",
-    "copyright": "Copyright \u00a9 2026",
+    "copyright": "Copyright © 2026",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -78,6 +78,15 @@
       {
         "provider": "generic",
         "url": "https://github.com/richp718/RichpTV/releases/download/cull-studio-latest"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "**/*"
+        ]
       }
     ]
   },

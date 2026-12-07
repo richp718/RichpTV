@@ -1,4 +1,4 @@
-// First-launch chooser: Simple, Pro, or Video (Video is shown as "Coming soon" until video culling exists).
+// First-launch chooser: Simple, Pro or Video.
 // Shown once on a new install; the choice is saved and can be changed with the switch in the title bar.
 import { S } from './state.js';
 import { applyUiMode } from './simple.js';
@@ -35,12 +35,12 @@ export function showWelcome() {
           ${list(['Custom culling profiles', 'Duplicate, focus &amp; eye sensitivity', 'Target photo count', 'Stacks, compare &amp; face close-ups', 'Sort, filter &amp; search', 'Ratings, labels &amp; advanced export'])}
           <button class="wbtn b2" id="wPro">Start in Pro Mode</button>
         </div>
-        <div class="wcard off">
+        <div class="wcard" data-pick="video">
           <div class="wic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></div>
-          <h2>Video Mode <span class="wsoon">Coming soon</span></h2>
+          <h2>Video Mode</h2>
           <p>Video clips, culled for you.</p>
           ${list(['Best moments found fast', 'Shaky &amp; blurry parts skipped', 'Closed eyes &amp; missed focus flagged', 'Grab sharp stills from any clip', 'Export the keepers to a folder'])}
-          <button class="wbtn b2" disabled title="Video Mode is not built yet">Coming soon</button>
+          <button class="wbtn b2" id="wVideo">Start in Video Mode</button>
         </div>
       </div>
       <div class="wfoot">Switch any time with <span class="wpill"><span class="on">Simple</span><span>Pro</span><span>Video</span></span> at the top of the app.</div>
@@ -49,11 +49,12 @@ export function showWelcome() {
     if (tb) el.style.setProperty('--tbh', tb.offsetHeight + 'px'); // keep minimise / close usable
     document.body.appendChild(el);
     const pick = async mode => {
-      S.settings = await window.api.settings.set({ uiMode: mode, welcomed: true });
+      S.settings = await window.api.settings.set({ uiMode: mode, welcomed: true, ...(mode === 'video' ? { photoMode: 'simple' } : {}) });
       el.remove(); applyUiMode(); resolve(mode);
     };
     el.querySelector('#wSimple').onclick = () => pick('simple');
     el.querySelector('#wPro').onclick = () => pick('pro');
+    el.querySelector('#wVideo').onclick = () => pick('video');
     el.querySelectorAll('.wcard[data-pick]').forEach(c => c.onclick = e => { if (!e.target.closest('button')) pick(c.dataset.pick); });
     el.querySelector('#wSimple').focus();
   });
