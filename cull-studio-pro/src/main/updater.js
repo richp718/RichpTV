@@ -26,12 +26,13 @@ function init(win, sender) {
   updater.on('update-not-available', () => set({ state: 'none' }));
   updater.on('download-progress', p => set({ state: 'downloading', version: state.version, percent: Math.round(p.percent) }));
   updater.on('update-downloaded', i => set({ state: 'ready', version: i.version }));
-  updater.on('error', err => set({ state: 'error', message: friendly(err) }));
+  updater.on('error', err => set({ state: 'error', message: friendly(err), retry: state.state === 'downloading', version: state.version }));
 }
 function friendly(err) {
   const m = String(err && err.message || err);
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::|EAI_AGAIN/i.test(m)) return 'No internet connection, or GitHub could not be reached.';
   if (/404/.test(m)) return 'No release has been published yet.';
+  if (/terminated|ECONNRESET|socket|aborted|stalled/i.test(m)) return 'The connection dropped during the download. ' + (/continue/.test(m) ? '' : 'Click Update to try again.');
   return m.split('\n')[0].slice(0, 200);
 }
 async function check() {
@@ -73,12 +74,12 @@ async function download() {
     try {
       pfile = await portable.download(pfeed, process.env.PORTABLE_EXECUTABLE_FILE, pc => set({ state: 'downloading', version: pfeed.version, percent: pc }));
       set({ state: 'ready', version: pfeed.version });
-    } catch (err) { set({ state: 'error', message: friendly(err) }); }
+    } catch (err) { set({ state: 'error', message: friendly(err), retry: true, version: pfeed.version }); }
     return state;
   }
   if (!updater) return state;
   set({ state: 'downloading', version: state.version, percent: 0 });
-  try { await updater.downloadUpdate(); } catch (err) { set({ state: 'error', message: friendly(err) }); }
+  try { await updater.downloadUpdate(); } catch (err) { set({ state: 'error', message: friendly(err), retry: true, version: state.version }); }
   return state;
 }
 function install() {

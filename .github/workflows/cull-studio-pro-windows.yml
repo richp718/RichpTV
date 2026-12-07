@@ -65,6 +65,7 @@ jobs:
           python test/make-fixtures.py test/sample-images test/fixtures
           FIXTURES=test/fixtures npm test
           node test/portable-swap-test.js
+          node test/portable-download-test.js
           CSP_FFMPEG_DIR=vendor/ffmpeg node test/video-tests.js
 
       - name: Set version

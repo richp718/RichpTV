@@ -21,24 +21,62 @@ async function latest() {
 function canWrite(dir) { try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch { return false; } }
 
 // Download to <exe folder>\CullStudioPro-Portable.update.exe; resolves with that path once the hash matches.
-async function download(feed, exePath, onProgress) {
+// Big file over home internet: a dropped or stalled connection resumes where it stopped (HTTP Range),
+// up to 8 tries, and a half-finished .part from an earlier run of the app is picked up again.
+const STALL_MS = 45000, TRIES = 8;
+async function sha512File(p) {
+  const h = crypto.createHash('sha512');
+  for await (const c of fs.createReadStream(p)) h.update(c);
+  return h.digest('base64');
+}
+async function download(feed, exePath, onProgress, opts = {}) {
+  const base = opts.base || BASE, wait = opts.retryWait ?? 3000, stallMs = opts.stallMs || STALL_MS;
   const dir = path.dirname(exePath);
   if (!canWrite(dir)) throw new Error('The folder with the portable app is read-only, so it cannot replace itself.');
   const tmp = path.join(dir, 'CullStudioPro-Portable.update.exe.part'), out = path.join(dir, 'CullStudioPro-Portable.update.exe');
-  const r = await fetch(BASE + encodeURIComponent(feed.file), { headers: { 'user-agent': 'CullStudioPro' } });
-  if (!r.ok || !r.body) throw new Error('Download failed (HTTP ' + r.status + ')');
-  const hash = crypto.createHash('sha512'), ws = fs.createWriteStream(tmp);
-  let got = 0, last = -1;
-  try {
-    for await (const chunk of r.body) {
-      const b = Buffer.from(chunk); hash.update(b); got += b.length;
-      if (!ws.write(b)) await new Promise(res => ws.once('drain', res));
-      const p = Math.floor(got * 100 / feed.size); if (p !== last) { last = p; onProgress(Math.min(100, p)); }
-    }
-    await new Promise((res, rej) => ws.end(err => err ? rej(err) : res()));
-  } catch (e) { ws.destroy(); fs.rmSync(tmp, { force: true }); throw e; }
-  if (got !== feed.size || hash.digest('base64') !== feed.sha512) { fs.rmSync(tmp, { force: true }); throw new Error('The download was damaged (checksum mismatch). Try again.'); }
-  fs.rmSync(out, { force: true }); fs.renameSync(tmp, out);
+  const info = tmp + '.json'; // which version the .part belongs to
+  let same = false;
+  try { const j = JSON.parse(fs.readFileSync(info, 'utf8')); same = j.sha512 === feed.sha512 && j.size === feed.size; } catch { same = false; }
+  if (!same) { fs.rmSync(tmp, { force: true }); fs.writeFileSync(info, JSON.stringify({ version: feed.version, sha512: feed.sha512, size: feed.size })); }
+  if (fs.existsSync(out)) { // already downloaded earlier and complete?
+    try { if (fs.statSync(out).size === feed.size && await sha512File(out) === feed.sha512) { fs.rmSync(info, { force: true }); onProgress(100); return out; } } catch { /* download again */ }
+    fs.rmSync(out, { force: true });
+  }
+  let last = -1, lastErr = null;
+  const report = got => { const p = Math.min(100, Math.floor(got * 100 / feed.size)); if (p !== last) { last = p; onProgress(p); } };
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    let got = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0;
+    if (got > feed.size) { fs.rmSync(tmp, { force: true }); got = 0; }
+    report(got);
+    if (got === feed.size) break;
+    const ac = new AbortController(); let stall = setTimeout(() => ac.abort(), stallMs);
+    let ws = null;
+    try {
+      const headers = { 'user-agent': 'CullStudioPro', ...(got ? { range: `bytes=${got}-` } : {}) };
+      const r = await fetch(base + encodeURIComponent(feed.file), { headers, signal: ac.signal });
+      if (!r.ok || !r.body) throw new Error('Download failed (HTTP ' + r.status + ')');
+      if (got && r.status !== 206) got = 0; // server ignored the range: start over
+      ws = fs.createWriteStream(tmp, { flags: got ? 'a' : 'w' });
+      for await (const chunk of r.body) {
+        clearTimeout(stall); stall = setTimeout(() => ac.abort(), stallMs);
+        const b = Buffer.from(chunk); got += b.length;
+        if (!ws.write(b)) await new Promise(res => ws.once('drain', res));
+        report(got);
+      }
+      await new Promise((res, rej) => ws.end(err => err ? rej(err) : res())); ws = null;
+      if (got >= feed.size) break;
+      throw new Error('connection closed early');
+    } catch (e) {
+      lastErr = ac.signal.aborted ? new Error('The download stalled') : e;
+      if (ws) await new Promise(res => ws.end(res));
+    } finally { clearTimeout(stall); }
+    if (attempt < TRIES) await new Promise(res => setTimeout(res, wait * Math.min(attempt, 4)));
+  }
+  const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0;
+  if (size !== feed.size) throw new Error(`Download did not finish (${Math.floor(size * 100 / feed.size)}%). ${lastErr ? lastErr.message + '. ' : ''}Click Update to continue where it stopped.`);
+  if (await sha512File(tmp) !== feed.sha512) { fs.rmSync(tmp, { force: true }); throw new Error('The download was damaged (checksum mismatch). Click Update to try again.'); }
+  fs.rmSync(out, { force: true }); fs.renameSync(tmp, out); fs.rmSync(info, { force: true });
+  onProgress(100);
   return out;
 }
 
