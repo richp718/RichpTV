@@ -107,7 +107,7 @@ jobs:
   mac:
     # Test build for Macs: not signed by Apple yet (no developer account), only ad-hoc signed, so testers
     # allow it once in System Settings > Privacy & Security. Two downloads: Apple Silicon and Intel.
-    runs-on: macos-latest
+    runs-on: macos-15  # macos-latest (macOS 26) often had no free machines
     defaults:
       run:
         working-directory: cull-studio-pro
