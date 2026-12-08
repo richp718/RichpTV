@@ -15,7 +15,7 @@ const { Readable } = require('stream');
 // WebGL is needed by the face model even in CPU mode. On PCs without a usable GPU
 // Chromium may fall back to its software renderer; this switch allows that.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-if (process.env.CSP_USER_DATA) app.setPath('userData', process.env.CSP_USER_DATA); // isolated profile for automated tests
+if (process.env.CSP_USER_DATA) app.setPath('userData', path.resolve(process.env.CSP_USER_DATA)); // isolated profile for automated tests
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'csp', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
