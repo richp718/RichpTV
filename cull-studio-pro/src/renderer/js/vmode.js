@@ -244,6 +244,7 @@ function renderTags() {
     ${m && !c.raw ? `<span class="tag">${resLabel(m.w)} · ${m.fps} fps</span>` : ''}${c.pv ? '<span class="tag">Preview copy</span>' : ''}`;
 }
 let pvBusy = new Set();
+const PLAYS = new Set(['h264', 'hevc', 'vp8', 'vp9', 'av1']); // what Chromium's player can show
 function renderPlayer() {
   const el = $('#vplay'); if (!el) return;
   const c = curClip();
@@ -269,6 +270,8 @@ function renderPlayer() {
     catch (e) { const p2 = $('#vpv'); if (p2) p2.textContent = 'Could not make a preview: ' + e.message; }
     finally { pvBusy.delete(c.id); }
   };
+  // Formats the built-in player never shows (ProRes, DNxHD, old MPEG-4...): straight to a preview copy.
+  if (!c.pv && c.meta && c.meta.codec && !PLAYS.has(c.meta.codec)) { tryPreview(); return; }
   v.onerror = () => { if (!c.pv) tryPreview(); };
   v.onloadedmetadata = () => { if (!v.videoWidth && !c.pv) tryPreview(); };
   v.src = srcOf(c);

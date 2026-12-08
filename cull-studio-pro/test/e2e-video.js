@@ -14,7 +14,7 @@ function makeClips(dir) {
   execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=1,noise=alls=25:allf=u', '-frames:v', '1', base]);
   const N = 'noise=alls=6:allf=t', SH = "'320+14*sin(2*PI*5*t)+9*sin(2*PI*3.3*t+1)':'180+10*sin(2*PI*4.1*t)+7*sin(2*PI*6.7*t+2)'";
   // H.264 plays in the built-in player when the encoder is there; otherwise MPEG-4, which needs a preview copy (also tested)
-  let h264 = true; try { execFileSync(ff, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x64:d=0.1', '-c:v', 'libx264', '-f', 'null', '-']); } catch (e) { h264 = false; }
+  let h264 = !process.env.CSP_TEST_MPEG4; if (h264) try { execFileSync(ff, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x64:d=0.1', '-c:v', 'libx264', '-f', 'null', '-']); } catch (e) { h264 = false; }
   const enc = h264 ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'] : ['-c:v', 'mpeg4', '-q:v', '3'];
   const mk = (name, secs, vf, codec = enc) => execFileSync(ff, ['-v', 'error', '-y', '-loop', '1', '-i', base, '-f', 'lavfi', '-i', `sine=frequency=440:duration=${secs}`, '-t', String(secs), '-vf', vf, ...codec, '-pix_fmt', codec.includes('prores_ks') ? 'yuv422p10le' : 'yuv420p', '-r', '25', '-shortest', ...(codec.includes('prores_ks') ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac']), path.join(dir, name)]);
   mk('C001_steady.mp4', 8, `crop=1280:720:320:180,${N}`);
@@ -63,8 +63,10 @@ function makeClips(dir) {
   ok('left side counts: ' + side.replace(/\s+/g, ' ').slice(0, 120), /Selected\s*4/.test(side) && /Shaky\s*2/.test(side));
   // player: H.264 plays directly
   await w.evaluate(() => { const V = window.__cull.VS; V.cur = V.clips.find(c => c.name.includes('mixed')).id; }); await w.evaluate(() => window.__cull.showPage('cull')); await w.waitForTimeout(1500);
-  const p1 = await w.evaluate(() => { const v = document.querySelector('#vplayer'); return v && { rs: v.readyState, w: v.videoWidth, t: v.currentTime, src: v.src }; });
-  ok('mixed clip loads in the player and opens on its best moment: ' + JSON.stringify(p1), p1 && (p1.w > 0 || p1.src.includes('/prev/')) && p1.t >= 4);
+  // H.264 plays at once; MPEG-4 (an LGPL ffmpeg cannot make H.264 test clips) gets a preview copy first
+  let p1 = null;
+  for (let i = 0; i < 60; i++) { p1 = await w.evaluate(() => { const v = document.querySelector('#vplayer'); return v && { rs: v.readyState, w: v.videoWidth, t: v.currentTime, src: v.src }; }); if (p1 && p1.w > 0) break; await w.waitForTimeout(500); }
+  ok('mixed clip loads in the player and opens on its best moment: ' + JSON.stringify(p1), p1 && p1.w > 0 && p1.t >= 4);
   ok('timeline shows good / bad stretches and the best moment', await w.locator('#vtrack .seg.q0').count() >= 1 && await w.locator('#vtrack .seg.q2').count() >= 1 && await w.locator('#vio').isVisible());
   await w.screenshot({ path: path.join(outDir, 'v2-review.png') });
   // play a moment
