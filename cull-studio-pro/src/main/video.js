@@ -262,10 +262,11 @@ async function poster(clip, cacheDir, t) { // thumbnail for the grid / Home card
   return out;
 }
 // A small preview copy for clips the built-in player cannot play (ProRes, some HEVC, MXF...). Original untouched.
-// WebM (VP8) first; if this ffmpeg lacks those encoders, H.264 through Windows' own encoder.
+// WebM (VP8) first; if this ffmpeg lacks those encoders, H.264 through the Mac's or Windows' own encoder.
 const PREVIEW_WAYS = [
   { ext: 'webm', args: ['-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '2M', '-c:a', 'libvorbis', '-q:a', '3', '-f', 'webm'] },
   { ext: 'webm', args: ['-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '2M', '-c:a', 'libopus', '-b:a', '128k', '-f', 'webm'] },
+  { ext: 'mp4', args: ['-c:v', 'h264_videotoolbox', '-b:v', '4M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4'] }, // Mac's own encoder
   { ext: 'mp4', args: ['-c:v', 'h264_mf', '-b:v', '4M', '-pix_fmt', 'nv12', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4'] }
 ];
 function previewOnce(src, tmp, way, onProgress, dur, key) {

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell, clipboard, Menu } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -115,7 +115,9 @@ function lrBase() { const s = store.getSettings(); return s.lrDir || path.join(a
 function createWindow() {
   const s = store.getSettings();
   win = new BrowserWindow({
-    width: 1600, height: 960, minWidth: 1100, minHeight: 680, frame: false, backgroundColor: '#101114', show: false,
+    width: 1600, height: 960, minWidth: 1100, minHeight: 680, backgroundColor: '#101114', show: false,
+    // Mac: the usual red / yellow / green buttons inside our own title bar. Windows: our own buttons.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 30 } } : { frame: false }),
     icon: path.join(ROOT, 'build', 'icon.png'), title: 'Cull Studio Pro',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
   });
@@ -198,6 +200,11 @@ function registerIpc() {
   ipcMain.handle('proj:delete', (e, id) => store.deleteProject(id));
   ipcMain.handle('cache:size', () => store.cacheSize());
   ipcMain.handle('cache:clear', () => store.clearCache());
+  // Feedback: opens the user's own email; only mailto/Gmail compose to the fixed address, text capped.
+  const fbArgs = (to, subject, body) => [String(to).slice(0, 100), String(subject).slice(0, 200), String(body).slice(0, 1800)];
+  ipcMain.handle('feedback:mail', (e, ...a) => { const [to, su, bo] = fbArgs(...a); if (!/^[^@\s?&]+@[^@\s?&]+$/.test(to)) return false; shell.openExternal(`mailto:${to}?subject=${encodeURIComponent(su)}&body=${encodeURIComponent(bo)}`); return true; });
+  ipcMain.handle('feedback:gmail', (e, ...a) => { const [to, su, bo] = fbArgs(...a); shell.openExternal(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(bo)}`); return true; });
+  ipcMain.handle('feedback:copy', (e, t) => { clipboard.writeText(String(t).slice(0, 5000)); return true; });
   ipcMain.handle('shell:show', (e, p) => { if (fs.existsSync(p)) shell.showItemInFolder(p); });
   ipcMain.handle('shell:open', (e, p) => { if (fs.existsSync(p)) shell.openPath(p); });
   ipcMain.handle('sys:info', async () => {
@@ -235,3 +242,9 @@ app.whenReady().then(() => {
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
+// Mac menu bar: the standard app / Edit / Window menus so Cmd+Q, Cmd+C / V, Cmd+H, Cmd+M work as Mac users expect.
+if (process.platform === 'darwin') app.whenReady().then(() => Menu.setApplicationMenu(Menu.buildFromTemplate([
+  { role: 'appMenu' }, { role: 'editMenu' },
+  { label: 'View', submenu: [{ role: 'togglefullscreen' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+  { role: 'windowMenu' }
+])));

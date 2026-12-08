@@ -31,6 +31,10 @@ input[type=range] { accent-color: var(--gold); }
 /* Title bar */
 .titlebar { display: flex; align-items: stretch; background: linear-gradient(#17181c, #121316); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .light .titlebar { background: linear-gradient(#fff, #eceef2); }
+/* Mac: system window buttons sit at the top left of the title bar */
+.mac .winctl { display: none; }
+.mac .titlebar .brand { padding-left: 84px; }
+.mac .titlebar > :last-child { margin-right: 6px; }
 .brand { display: flex; align-items: center; gap: 14px; padding: 0 28px 0 22px; width: 520px; }
 .logo { width: 58px; height: 58px; stroke: none; filter: drop-shadow(0 2px 8px var(--acc-glow)); }
 .bname { font-size: 30px; font-weight: 700; letter-spacing: -.01em; line-height: 1.05; }
@@ -370,6 +374,17 @@ table.t th { color: var(--dim); font-weight: 500; }
 #vinfo .vbtn.r.on, #vinfo .vbtn.r:hover { background: var(--rej); border-color: var(--rej); color: #fff; }
 
 /* Update button in the title bar */
+.fbbtn { -webkit-app-region: no-drag; align-self: center; margin-right: 12px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line, #2a2c33); background: transparent; color: var(--ink2, #b7bac4); font: inherit; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.fbbtn:hover { color: var(--ink, #fff); border-color: var(--gold); }
+.fbbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#mbox:has(.fbk) { overflow-x: hidden; }
+.fbk { display: grid; gap: 12px; margin: 10px 0 4px; width: min(520px, 72vw); }
+.fbk select { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #333); background: var(--bg2, #16171b); color: var(--ink, #eee); }
+@media (max-width: 1640px) { .fbbtn span { display: none; } .fbbtn { padding: 0 9px; } }
+.fbk label { display: grid; gap: 6px; font-size: 14px; }
+.fbk label.chk { display: flex; align-items: center; gap: 8px; }
+.fbk textarea { width: 100%; resize: vertical; font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--line, #333); background: var(--bg2, #16171b); color: var(--ink, #eee); box-sizing: border-box; }
+.fbdet { margin: 0; overflow-wrap: anywhere; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; color: var(--ink2, #aaa); background: var(--bg2, #16171b); border-radius: 8px; }
 .updbtn { -webkit-app-region: no-drag; align-self: center; margin-right: 14px; height: 38px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--gold); background: var(--gold); color: var(--on-acc); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .updbtn:hover { filter: brightness(1.08); }
 .updbtn.busy { background: transparent; color: var(--gold); cursor: default; }

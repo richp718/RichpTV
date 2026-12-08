@@ -1,6 +1,7 @@
 // Loupe (one photo) and Compare (side by side, synchronised zoom), with a filmstrip.
 import { S, $, esc, icon, thumbUrl, previewUrl, displayName, toast, on } from './state.js';
 import { setFlag, setStars, current, toggleNotFace } from './actions.js';
+import { CTRL } from './keys.js';
 import { sensOf } from './actions.js';
 import { setCur, loadImg, drawFace } from './view.js';
 import { eyeThreshold, faceEyes, realFaces } from './engine.mjs';
@@ -22,7 +23,7 @@ export function openCompare(list) {
     else if (c && c.g) items = S.items.filter(i => i.g === c.g);
     else if (c) items = [c, S.view[S.cur + 1]].filter(Boolean);
   }
-  if (!items || items.length < 2) return toast('Select two or more photos (Ctrl+click), or pick a photo in a similar group');
+  if (!items || items.length < 2) return toast(`Select two or more photos (${CTRL}+click), or pick a photo in a similar group`);
   items = [...items].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, 8);
   V.open = true; V.mode = 'compare'; V.items = items; V.pane = 0; V.zoom = 'fit'; V.cx = 0.5; V.cy = 0.5;
   V.groupId = items[0].g || null;

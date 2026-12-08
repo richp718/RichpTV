@@ -1,4 +1,4 @@
-name: Cull Studio Pro - Windows installer
+name: Cull Studio Pro - Windows and Mac builds
 
 # Every push that changes the app builds and tests version 0.9.<run number> (downloadable as a run artifact).
 # Publishing to the release "cull-studio-latest", which installed copies update from, happens only when
@@ -87,7 +87,7 @@ jobs:
         run: |
           cd dist
           ls -la
-          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe (or the portable exe) and run it. Both update themselves from here."
+          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe (or the portable exe) and run it; both update themselves from here. Mac (test build): CullStudioPro-Mac-AppleSilicon.dmg for M1 and newer, CullStudioPro-Mac-Intel.dmg for older Macs; see Testers.md for how to open it."
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
           fi
@@ -103,3 +103,103 @@ jobs:
             cull-studio-pro/dist/*.exe
             cull-studio-pro/dist/latest.yml
           if-no-files-found: error
+
+  mac:
+    # Test build for Macs: not signed by Apple yet (no developer account), only ad-hoc signed, so testers
+    # allow it once in System Settings > Privacy & Security. Two downloads: Apple Silicon and Intel.
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: cull-studio-pro
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: cull-studio-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          npm ci
+          pip install pillow
+          brew install nasm pkg-config cmake || true
+
+      - uses: actions/cache@v4
+        id: ffcache
+        with:
+          path: cull-studio-pro/vendor-mac
+          key: ffmpeg-mac-${{ hashFiles('cull-studio-pro/scripts/build-ffmpeg-mac.sh') }}
+
+      - name: Build ffmpeg for Video Mode (LGPL, from source, both kinds of Mac)
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-ffmpeg-mac.sh arm64 vendor-mac/arm64
+          scripts/build-ffmpeg-mac.sh x86_64 vendor-mac/x64
+
+      - name: Check ffmpeg
+        run: |
+          file vendor-mac/arm64/ffmpeg vendor-mac/x64/ffmpeg
+          vendor-mac/arm64/ffmpeg -hide_banner -version | head -3
+          vendor-mac/arm64/ffmpeg -hide_banner -encoders | grep -E "libvpx|libopus|videotoolbox|prores_ks|mpeg4"
+          (arch -x86_64 vendor-mac/x64/ffprobe -hide_banner -version | head -1) || echo "(Rosetta not available to run the Intel build here)"
+
+      - name: Tests (on a Mac)
+        run: |
+          python test/make-fixtures.py test/sample-images test/fixtures
+          FIXTURES=test/fixtures npm test
+          node test/portable-download-test.js
+          CSP_FFMPEG_DIR=vendor-mac/arm64 node test/video-tests.js
+          npm i --no-save playwright@1.63.0
+          CSP_FFMPEG_DIR=$PWD/vendor-mac/arm64 node test/e2e-simple.js test/fixtures out/e2e-simple
+          mkdir -p out/clips && CSP_FFMPEG_DIR=$PWD/vendor-mac/arm64 node test/e2e-video.js out/clips out/e2e-video
+
+      - name: Set version
+        run: |
+          V=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").${{ github.run_number }}
+          npm pkg set version=$V
+          echo "VERSION=$V" >> $GITHUB_ENV
+
+      - name: Build the Mac apps
+        run: |
+          for a in arm64 x64; do
+            rm -rf vendor/ffmpeg && mkdir -p vendor/ffmpeg && cp vendor-mac/$a/* vendor/ffmpeg/
+            [ $a = arm64 ] && n=AppleSilicon || n=Intel
+            npx electron-builder --mac dmg --$a --publish never -c.mac.artifactName="CullStudioPro-Mac-$n.\${ext}"
+          done
+          ls -la dist
+          codesign -dv "dist/mac-arm64/Cull Studio Pro.app" 2>&1 | grep -E "Signature|Identifier"
+          ls -la "dist/mac-arm64/Cull Studio Pro.app/Contents/Resources/ffmpeg"
+
+      - name: Start the built app and check it
+        run: node test/packaged-smoke.js "dist/mac-arm64/Cull Studio Pro.app/Contents/MacOS/Cull Studio Pro" out/packaged
+
+      - name: Feed for the Mac update check
+        run: |
+          printf 'version: %s\nfiles: CullStudioPro-Mac-AppleSilicon.dmg CullStudioPro-Mac-Intel.dmg\n' "$VERSION" > dist/mac.yml
+          cat dist/mac.yml
+
+      - name: Publish the Mac test build
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          cd dist
+          for i in 1 2 3 4 5 6 7 8 9 10; do gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && break; sleep 30; done
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber CullStudioPro-Mac-AppleSilicon.dmg CullStudioPro-Mac-Intel.dmg ../Testers.md
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber mac.yml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CullStudioPro-Mac-${{ env.VERSION }}
+          path: |
+            cull-studio-pro/dist/*.dmg
+            cull-studio-pro/out/packaged/*.png
+            cull-studio-pro/out/e2e-simple/*.png
+          if-no-files-found: warn

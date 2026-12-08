@@ -13,7 +13,8 @@
     "dist:win": "electron-builder --win nsis --x64",
     "dist:dir": "electron-builder --win dir --x64",
     "fixtures": "python3 test/make-fixtures.py test/sample-images test/fixtures",
-    "e2e": "node test/e2e-smoke.js test/fixtures test/out"
+    "e2e": "node test/e2e-smoke.js test/fixtures test/out",
+    "dist:mac": "electron-builder --mac dmg --arm64"
   },
   "devDependencies": {
     "electron": "44.12.1",
@@ -88,7 +89,32 @@
           "**/*"
         ]
       }
-    ]
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.photography",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "CullStudioPro-Mac-${arch}.${ext}",
+      "minimumSystemVersion": "12.0",
+      "extendInfo": {
+        "NSDesktopFolderUsageDescription": "Cull Studio Pro opens the photos and video clips you choose.",
+        "NSDocumentsFolderUsageDescription": "Cull Studio Pro opens the photos and video clips you choose.",
+        "NSDownloadsFolderUsageDescription": "Cull Studio Pro opens the photos and video clips you choose.",
+        "NSRemovableVolumesUsageDescription": "Cull Studio Pro opens photos and clips straight from memory cards and drives.",
+        "NSNetworkVolumesUsageDescription": "Cull Studio Pro opens photos and clips on network drives."
+      }
+    },
+    "dmg": {
+      "title": "Cull Studio Pro ${version}",
+      "writeUpdateInfo": false
+    }
   },
   "repository": {
     "type": "git",

@@ -52,7 +52,9 @@ async function check() {
   if (k !== 'installed') {
     // Other: compare versions through the release feed, then offer the download page.
     try {
-      const r = await fetch('https://github.com/richp718/RichpTV/releases/download/cull-studio-latest/latest.yml', { headers: { 'user-agent': 'CullStudioPro' } });
+      // Mac test builds have their own feed (mac.yml), published only when the Mac build succeeded.
+      const feed = process.platform === 'darwin' ? 'mac.yml' : 'latest.yml';
+      const r = await fetch('https://github.com/richp718/RichpTV/releases/download/cull-studio-latest/' + feed, { headers: { 'user-agent': 'CullStudioPro' } });
       if (!r.ok) throw new Error(r.status === 404 ? '404' : 'HTTP ' + r.status);
       const v = ((await r.text()).match(/^version:\s*(\S+)/m) || [])[1];
       set(v && newer(v, app.getVersion()) ? { state: 'manual', version: v, url: RELEASE_PAGE } : { state: 'none' });

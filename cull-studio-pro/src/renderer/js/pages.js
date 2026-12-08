@@ -5,7 +5,7 @@ import { S, $, esc, icon, fmtN, fmtDate, fmtBytes, fmtTime, fmtShutter, displayN
 import { save, rescore, refresh, markDirty, activeProfile, logActivity } from './actions.js';
 import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
 import { BUILTIN_PROFILES, WEIGHT_KEYS, allProfiles, getProfile } from './profiles.mjs';
-import { DEFAULT_KEYS, keyLabel, comboOf } from './keys.js';
+import { DEFAULT_KEYS, keyLabel, comboOf, CTRL } from './keys.js';
 
 const api = window.api;
 
@@ -187,7 +187,7 @@ export function renderHelp() {
     <tr><td>${L('red')} ${L('yellow')} ${L('green')} ${L('blue')} ${L('purple')}</td><td>Colour labels</td></tr>
     <tr><td>${L('prev')} ${L('next')} ${L('up')} ${L('down')}</td><td>Move between photos</td></tr>
     <tr><td>${L('loupe')}</td><td>Full-screen preview; click or ${L('zoom')} to zoom (Fit, 50%, 100%, 200%), drag to pan, wheel to zoom</td></tr>
-    <tr><td>${L('compare')}</td><td>Compare the selection (Ctrl+click several) or the current photo's similar group; ${L('nextGroup')} jumps to the next group</td></tr>
+    <tr><td>${L('compare')}</td><td>Compare the selection (${CTRL}+click several) or the current photo's similar group; ${L('nextGroup')} jumps to the next group</td></tr>
     <tr><td>${L('accept')}</td><td>Accept the suggestion for the selected photos (Assisted mode)</td></tr>
     <tr><td>${L('grid')}</td><td>Switch grid / list</td></tr>
     <tr><td>${L('undo')} ${L('redo')} ${L('save')}</td><td>Undo, redo, save now</td></tr></table></div>
@@ -219,7 +219,7 @@ const SCOPES = {
   keep: ['Everything except not selected', it => effFlag(it) !== -1],
   stars3: ['Rated 3 stars or more', it => it.stars >= 3],
   all: ['All photos', () => true],
-  selection: ['Photos I highlighted (Ctrl-click)', it => S.sel.size ? S.sel.has(it.id) : false]
+  selection: [`Photos I highlighted (${CTRL}-click)`, it => S.sel.size ? S.sel.has(it.id) : false]
 };
 // The AI's recommendation counts as the decision until the photographer sets one (same as the export window).
 const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: effFlag(it), stars: it.stars, label: it.label });
@@ -342,7 +342,7 @@ export function openExportWindow() {
       const withMaybe = which() === 'maybe';
       const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && isMaybe(it) ? 1 : effFlag(it) })), S.settings.xmp);
       logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
-      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (Ctrl+A), then Metadata › Read Metadata from Files.</p>`;
+      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (${CTRL}+A), then Metadata › Read Metadata from Files.</p>`;
     };
     const where = b.querySelector('#eLrWhere');
     const showWhere = async () => {

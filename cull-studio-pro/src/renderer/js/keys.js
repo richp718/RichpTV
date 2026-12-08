@@ -11,8 +11,10 @@ export function comboOf(e) {
   if (e.shiftKey && /^[0-9]$/.test(e.code.replace(/^Digit/, ''))) k = e.code.replace(/^Digit/, ''); // Shift+6 on any layout
   return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && k.length === 1 ? 'Shift+' : e.shiftKey && !/^Arrow/.test(k) ? 'Shift+' : '') + k;
 }
+export const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || '');
+export const CTRL = IS_MAC ? '⌘' : 'Ctrl'; // shown to the user; shortcuts accept Cmd or Ctrl either way
 export function keyLabel(c) {
   if (!c) return 'None';
-  return c.split('+').map(p => (p === ' ' ? 'Space' : p.length === 1 ? p.toUpperCase() : p.replace('Arrow', '').replace('Escape', 'Esc'))).join('+')
+  return c.split('+').map(p => (IS_MAC && p === 'Ctrl' ? '⌘' : p)).map(p => (p === ' ' ? 'Space' : p.length === 1 ? p.toUpperCase() : p.replace('Arrow', '').replace('Escape', 'Esc'))).join('+')
     .replace(/^Left$/, '←').replace(/^Right$/, '→').replace(/^Up$/, '↑').replace(/^Down$/, '↓');
 }

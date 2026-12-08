@@ -10,6 +10,8 @@ import { initUpdates } from './update.js';
 import { renderHome, renderTitleProgress } from './home.js';
 import { applyUiMode, renderSimpleBar } from './simple.js';
 import { needsWelcome, showWelcome } from './welcome.js';
+import { openFeedback } from './feedback.js';
+import { IS_MAC } from './keys.js';
 import { initVideo, showVideo, videoKey, isVideo, saveVideo, VS, createVideoAlbum } from './vmode.js';
 
 const api = window.api;
@@ -130,6 +132,8 @@ async function boot() {
   initView();
   initVideo();
   // Title bar
+  $('#fbBtn').onclick = openFeedback;
+  if (IS_MAC) { document.documentElement.classList.add('mac'); document.querySelectorAll('kbd').forEach(k => { k.textContent = k.textContent.replace(/Ctrl/g, '⌘'); }); }
   $('#wMin').onclick = () => api.win.min();
   $('#wMax').onclick = () => api.win.max();
   $('#wClose').onclick = async () => { await save(); await saveVideo(); api.win.close(); };
