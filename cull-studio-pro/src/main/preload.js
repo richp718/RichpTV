@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   cache: { size: () => inv('cache:size'), clear: () => inv('cache:clear') },
   shell: { show: p => inv('shell:show', p), open: p => inv('shell:open', p) },
   sysInfo: () => inv('sys:info'),
+  license: () => inv('license:status'),
   feedback: { mail: (t, s, b) => inv('feedback:mail', t, s, b), gmail: (t, s, b) => inv('feedback:gmail', t, s, b), copy: t => inv('feedback:copy', t) },
   exportXmp: (items, map) => inv('export:xmp', items, map),
   exportCopy: (items, opts) => inv('export:copy', items, opts),

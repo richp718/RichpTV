@@ -208,7 +208,7 @@ export function renderHelp() {
     <tr><td>Face model</td><td>${esc(gpuLine())}</td></tr>
     <tr><td>Platform</td><td>${esc(S.sys.platform)} ${esc(S.sys.arch)}</td></tr>
     <tr><td>Data folder</td><td style="word-break:break-all">${esc(S.sys.userData)}</td></tr>
-    <tr><td>Licence</td><td>${esc(S.sys.license.name)}. Licence activation is not built yet.</td></tr></table></div>`;
+    <tr><td>Licence</td><td>${esc(S.sys.license.name)}${S.sys.license.tester ? `: works until ${esc(new Date(S.sys.license.lastDay + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}; after that, albums still open and export, new culling stops` : ''}. Licence activation is not built yet.</td></tr></table></div>`;
 }
 
 // ---------- Export ----------

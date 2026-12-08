@@ -87,7 +87,7 @@ jobs:
         run: |
           cd dist
           ls -la
-          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe (or the portable exe) and run it; both update themselves from here. Mac (test build): CullStudioPro-Mac-AppleSilicon.dmg for M1 and newer, CullStudioPro-Mac-Intel.dmg for older Macs; see Testers.md for how to open it."
+          NOTES="Cull Studio Pro $VERSION (built from ${GITHUB_SHA::7}). Windows: download CullStudioPro-Setup.exe (or the portable exe) and run it; both update themselves from here. Tester version, works until January 2, 2027. Mac (test build): CullStudioPro-Mac-AppleSilicon.dmg for M1 and newer, CullStudioPro-Mac-Intel.dmg for older Macs; see Testers.md for how to open it."
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cull Studio Pro $VERSION" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
           fi
@@ -160,6 +160,7 @@ jobs:
           npm i --no-save playwright@1.63.0
           CSP_FFMPEG_DIR=$PWD/vendor-mac/arm64 node test/e2e-simple.js test/fixtures out/e2e-simple
           mkdir -p out/clips && CSP_FFMPEG_DIR=$PWD/vendor-mac/arm64 node test/e2e-video.js out/clips out/e2e-video
+          node test/e2e-tester.js test/fixtures out/e2e-tester
 
       - name: Set version
         run: |

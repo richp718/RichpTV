@@ -16,6 +16,7 @@ const { Readable } = require('stream');
 // Chromium may fall back to its software renderer; this switch allows that.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 if (process.env.CSP_USER_DATA) app.setPath('userData', path.resolve(process.env.CSP_USER_DATA)); // isolated profile for automated tests
+license.init(app);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'csp', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
@@ -207,6 +208,7 @@ function registerIpc() {
   ipcMain.handle('feedback:copy', (e, t) => { clipboard.writeText(String(t).slice(0, 5000)); return true; });
   ipcMain.handle('shell:show', (e, p) => { if (fs.existsSync(p)) shell.showItemInFolder(p); });
   ipcMain.handle('shell:open', (e, p) => { if (fs.existsSync(p)) shell.openPath(p); });
+  ipcMain.handle('license:status', () => license.status());
   ipcMain.handle('sys:info', async () => {
     let gpu = null;
     try { gpu = await app.getGPUInfo('basic'); } catch (e) { gpu = null; }

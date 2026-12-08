@@ -11,6 +11,7 @@ import { renderHome, renderTitleProgress } from './home.js';
 import { applyUiMode, renderSimpleBar } from './simple.js';
 import { needsWelcome, showWelcome } from './welcome.js';
 import { openFeedback } from './feedback.js';
+import { initTester, isEnded } from './tester.js';
 import { IS_MAC } from './keys.js';
 import { initVideo, showVideo, videoKey, isVideo, saveVideo, VS, createVideoAlbum } from './vmode.js';
 
@@ -173,6 +174,7 @@ async function boot() {
   on('project', () => { if (S.settings.uiMode === 'simple') { S.cat = 'selected'; S.chip = null; } renderChips(); showPage('cull'); refresh(); });
   api.win.onState(max => { $('#wMax').innerHTML = max ? '<svg viewBox="0 0 24 24"><rect x="7" y="4" width="13" height="13" rx="1"/><path d="M4 8v12h12"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>'; });
   renderHw(); renderStatus(); renderSide(); renderRight(); renderGrid();
+  await initTester();
   startWorkers();
   // Start on Home; the last album is opened in the background so its progress shows and culling resumes.
   if (S.settings.lastProject) await openProject(S.settings.lastProject).catch(() => false);
@@ -180,7 +182,8 @@ async function boot() {
   showPage('home');
   renderTitleProgress();
   $('#tProg').onclick = () => showPage('cull');
-  if (needsWelcome()) showWelcome();
+  if (needsWelcome() && !isEnded()) showWelcome();
+  setInterval(initTester, 3600000); // the countdown and the end date also apply to an app left open
   setInterval(() => { if (S.dirty && S.settings.autosave) save(); }, 30000);
   window.__cull = { S, VS, createVideoAlbum, showWelcome, createProject, setCat, setLayout, showPage, save, refresh, openProject, newProject, setCur, openCompare, openLoupe, closeViewer, V, computeView, rescore }; // used by automated tests
 }

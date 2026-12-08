@@ -374,6 +374,10 @@ table.t th { color: var(--dim); font-weight: 500; }
 #vinfo .vbtn.r.on, #vinfo .vbtn.r:hover { background: var(--rej); border-color: var(--rej); color: #fff; }
 
 /* Update button in the title bar */
+.brand:has(.tbadge:not([hidden])) .bsub { display: none; }
+.tbadge { -webkit-app-region: no-drag; display: inline-block; flex-shrink: 0; margin-top: 3px; padding: 2px 9px; border-radius: 999px; border: 1px solid #f2b84b; background: #f2b84b22; color: #f2b84b; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .08em; cursor: pointer; white-space: nowrap; }
+.tbadge.soon { background: #f2b84b; color: #1a1300; }
+.tbadge.ended { border-color: #ff6b6b; background: #ff6b6b; color: #fff; }
 .fbbtn { -webkit-app-region: no-drag; align-self: center; margin-right: 12px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line, #2a2c33); background: transparent; color: var(--ink2, #b7bac4); font: inherit; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .fbbtn:hover { color: var(--ink, #fff); border-color: var(--gold); }
 .fbbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }

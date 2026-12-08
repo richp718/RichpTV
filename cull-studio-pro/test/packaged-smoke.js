@@ -14,6 +14,10 @@ const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process
   await w.waitForTimeout(3000);
   ok('window opens: ' + await w.title(), /Cull Studio Pro/.test(await w.title()));
   ok('packaged (not running from source)', await app.evaluate(({ app }) => app.isPackaged));
+  const lic = await w.evaluate(() => window.api.license());
+  ok('published app is the tester version: ' + JSON.stringify(lic), lic.tester && lic.lastDay === '2027-01-02');
+  ok('TESTER shows in the title bar: ' + await w.locator('#testerBadge').textContent(), await w.locator('#testerBadge').isVisible());
+  if (lic.expired) { ok('after the tester period: the message instead of the welcome screen', /tester period has ended/.test(await w.locator('#mbox').textContent())); await w.screenshot({ path: path.join(outDir, 'packaged-ended.png') }); await app.close(); return; }
   ok('welcome screen on a fresh install', await w.locator('#welcome').isVisible());
   await w.screenshot({ path: path.join(outDir, 'packaged-welcome.png') });
   const v = await w.evaluate(() => window.api.video.available());

@@ -4,6 +4,8 @@ Thanks for trying it! It runs on your own computer. Your photos and clips are ne
 
 Downloads: https://github.com/richp718/RichpTV/releases/tag/cull-studio-latest
 
+This is a **tester version**: it says TESTER at the top and works **until January 2, 2027**. After that your albums still open and export, but new culling stops. The full version comes after that, under a new name.
+
 ## Windows
 
 1. Download **CullStudioPro-Setup.exe** and run it. If you'd rather not install anything, use **CullStudioPro-Portable.exe** instead.

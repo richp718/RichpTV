@@ -1,6 +1,7 @@
 // Projects (create, open, rescan, rename, delete) and the background analysis pool.
 import { S, emit, toast, uid, hashId, basename, dirname, promptBox, confirmBox } from './state.js';
 import { save, rescore, refresh, markDirty, computeView, logActivity } from './actions.js';
+import { testerEnded, isEnded } from './tester.js';
 
 const api = window.api;
 const RAW = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
@@ -91,6 +92,7 @@ function startTick() {
   }, 1000);
 }
 export function analyse(list, force) {
+  if (isEnded()) return; // tester period over: no new culling (albums still open and export)
   const todo = list.filter(it => !it.a && !it.missing && (force || !it.err));
   if (force) todo.forEach(it => { it.err = null; });
   if (!todo.length) { emit('progress'); return; }
@@ -177,6 +179,7 @@ export async function rescan(quiet) {
 
 export async function newProject() {
   if (S.settings.uiMode === 'video') return emit('newVideoAlbum');
+  if (await testerEnded()) return;
   const dirs = await api.pickFolder({ title: 'Choose your shoot folder(s)', defaultPath: S.settings.importDir || undefined, multi: true });
   if (!dirs || !dirs.length) return;
   const name = await promptBox('New project', 'Name this project. Your photos stay where they are; nothing is moved or copied.', basename(dirs[0]), 'Create project');
@@ -184,6 +187,7 @@ export async function newProject() {
   await createProject(dirs, name);
 }
 export async function createProject(dirs, name) {
+  if (await testerEnded()) return;
   await save();
   const now = Date.now();
   const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.uiMode === 'simple' ? 'auto' : S.settings.mode, preference: S.settings.preference, target: 0, status: 'new', analysisMs: 0 };

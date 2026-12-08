@@ -3,6 +3,7 @@
 // Original clips are only read. Nothing is written next to them.
 import { S, $, esc, icon, fmtN, fmtDur, fmtBytes, toast, modal, uid, basename, promptBox, on, emit } from './state.js';
 import { logActivity } from './actions.js';
+import { testerEnded } from './tester.js';
 import { judge, sharpRef, summary, timecode, fmtT, KEEP_NEED } from './vengine.mjs';
 
 const api = window.api;
@@ -12,6 +13,7 @@ export const isVideo = () => S.settings.uiMode === 'video';
 // ---------- albums ----------
 const lite = c => ({ id: c.id, name: c.name, path: c.path, files: c.files, raw: c.raw, proxy: c.proxy, ext: c.ext });
 export async function newVideoAlbum() {
+  if (await testerEnded()) return;
   const av = await api.video.available();
   if (!av.ok) { toast('Video tools are missing from this install (ffmpeg). Reinstall Cull Studio Pro.', 5000); return; }
   const dirs = await api.pickFolder({ title: 'Choose the folder(s) with your clips', defaultPath: S.settings.videoDir || undefined, multi: true });
@@ -21,6 +23,7 @@ export async function newVideoAlbum() {
   await createVideoAlbum(dirs, name);
 }
 export async function createVideoAlbum(dirs, name) {
+  if (await testerEnded()) return;
   await saveVideo();
   const now = Date.now();
   const p = { id: uid(), kind: 'video', name, folders: dirs, created: now, updated: now, lastOpened: now, status: 'new', preference: 'balanced', sens: {}, analysisMs: 0 };
@@ -120,6 +123,7 @@ async function eyesFor(c) {
 }
 export async function analyseAll() {
   if (VS.run.active || !VS.album) return;
+  if (await testerEnded()) return;
   const todo = () => VS.clips.filter(c => !c.missing && ((!c.a && !c.err) || (c.a && !c.eyesDone)));
   if (!todo().length) return;
   stopFlag = false;
