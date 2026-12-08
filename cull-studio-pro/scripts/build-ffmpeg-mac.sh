@@ -25,7 +25,7 @@ get "https://github.com/xiph/opus/archive/refs/tags/v$OPUS_V.tar.gz" opus.tgz
 get "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n$FFMPEG_V.tar.gz" ffmpeg.tgz
 ( cd "$W/FFmpeg-n$FFMPEG_V"
   X=(); [ "$ARCH" = arm64 ] || X=(--enable-cross-compile --target-os=darwin)
-  PKG_CONFIG_PATH="$D/lib/pkgconfig" ./configure --prefix="$W/inst" --arch=$ARCH --cc="clang -arch $ARCH" --cxx="clang++ -arch $ARCH" "${X[@]}" \
+  PKG_CONFIG_PATH="$D/lib/pkgconfig" ./configure --prefix="$W/inst" --arch=$ARCH --cc="clang -arch $ARCH" --cxx="clang++ -arch $ARCH" ${X[@]+"${X[@]}"} \
     --extra-cflags="-mmacosx-version-min=$MINOS -I$D/include" --extra-ldflags="-mmacosx-version-min=$MINOS -L$D/lib" --pkg-config-flags=--static \
     --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-libvpx --enable-libopus \
     --disable-doc --disable-ffplay --disable-debug --disable-network --enable-static --disable-shared
