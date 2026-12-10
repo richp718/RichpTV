@@ -213,31 +213,18 @@ export async function startVideoCull() {
   delete VS.album.waiting; VS.album.status = 'new'; markDirty(); saveVideo();
   render(); analyseAll();
 }
-const VSENS = [['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']];
-const sensWord = v => (v === 50 ? 'Normal' : v > 50 ? 'Stricter' : 'Gentler');
 function renderSteps() {
   const el = $('#vsteps'); if (!el) return;
-  el.classList.toggle('setup', !!(VS.album && VS.album.waiting));
-  if (VS.album && VS.album.waiting) {
-    const n = VS.clips.filter(c => !c.missing).length;
-    el.innerHTML = `<div class="vst done"><i>✓</i>Choose clips<span>${fmtN(n)} clips</span></div>
-      <div class="vsetup"><b>Ready to cull</b><span class="vhint">Choose your options, then press Start Cull.</span>
-        <div class="vkeep" title="How many clips are kept"><span>Keep</span>${[['strict', 'Fewer'], ['balanced', 'Balanced'], ['generous', 'More']].map(([k, l]) => `<button data-vkeep="${k}" class="${(VS.album.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-        ${VSENS.map(([k, l]) => `<label class="vsl"><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vssens="${k}"><b>${sensWord(VS.album.sens[k] ?? 50)}</b></label>`).join('')}
-        <button class="btn gold" id="vStart" ${n ? '' : 'disabled'}>${icon('play')}Start Cull</button></div>`;
-    el.querySelectorAll('[data-vkeep]').forEach(b => b.onclick = () => { VS.album.preference = b.dataset.vkeep; markDirty(); renderSteps(); });
-    el.querySelectorAll('[data-vssens]').forEach(r => { r.oninput = () => { VS.album.sens[r.dataset.vssens] = +r.value; r.nextElementSibling.textContent = sensWord(+r.value); markDirty(); }; r.onchange = () => renderRight(); });
-    $('#vStart').onclick = () => startVideoCull();
-    return;
-  }
+
   if (!VS.album) { el.innerHTML = `<div class="vst on"><i>1</i>Choose clips<span>MP4, MOV, R3D, BRAW…</span></div><div class="vst"><i>2</i>Culled fast</div><div class="vst"><i>3</i>Review &amp; export</div>`; return; }
   const sm = sumNow(), r = VS.run, done = !r.active && sm.analysed >= sm.total && sm.total;
   const s2 = r.active ? `Clip ${r.done + 1} of ${r.total} · ${r.pct}%` : done ? `Done${VS.album.analysisMs ? ' in ' + fmtDur(VS.album.analysisMs) : ''}` : sm.total ? 'Waiting' : 'No clips found';
   el.innerHTML = `<div class="vst done"><i>✓</i>Choose clips<span>${fmtN(sm.total)} clips</span></div>
-    <div class="vst ${r.active ? 'on' : done ? 'done' : ''}"><i>${done ? '✓' : '2'}</i>Culled fast<span>${s2}</span></div>
+    ${VS.album.waiting ? `<div class="vst on vready"><i>2</i>Ready to cull<span>Set Fine-tune on the right</span><button class="btn gold" id="vStart">${icon('play')}Start Cull</button></div>` : `<div class="vst ${r.active ? 'on' : done ? 'done' : ''}"><i>${done ? '✓' : '2'}</i>Culled fast<span>${s2}</span></div>`}
     <div class="vst ${done ? 'on' : ''}"><i>3</i>Review &amp; export<span>${fmtN(sm.selected)} selected</span></div>
     <div class="vkeep" title="How many clips are kept"><span>Keep</span>${[['strict', 'Fewer'], ['balanced', 'Balanced'], ['generous', 'More']].map(([k, l]) => `<button data-vkeep="${k}" class="${(VS.album.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   el.querySelectorAll('[data-vkeep]').forEach(b => b.onclick = () => { VS.album.preference = b.dataset.vkeep; markDirty(); rescore(); render(true); });
+  const vs = $('#vStart'); if (vs) vs.onclick = () => startVideoCull();
 }
 function renderStrip() {
   const el = $('#vstrip'); if (!el) return;
@@ -366,7 +353,7 @@ function renderRight() {
     ${c.raw ? `<div class="vcard"><h4>RAW FILE</h4><div class="raw"><div class="ic">${icon('link')}</div><div>${c.proxy ? `Checked using its proxy file<small>${esc(basename(c.proxy))}. The RAW file is never changed; it is what gets exported.</small>` : `No proxy file found<small>${c.files.length > 1 ? c.files.length + ' RAW segments. ' : ''}Select it by hand; automatic checks need a proxy for now.</small>`}</div></div></div>` : ''}
     ${j ? `<div class="vcard why"><h4>${effOf(c) === 'keep' ? 'WHY IT WAS SELECTED' : effOf(c) === 'maybe' ? 'WHY IT IS A MAYBE' : 'WHY IT WAS NOT SELECTED'}${c.flag ? ' <em>(you decided)</em>' : ''}</h4>${j.reasons.map(r => `<div>${ic(r.s)}${esc(r.t)}</div>`).join('')}<div class="bm">Best moment ${fmtT(j.best.in)}–${fmtT(j.best.out)}${c.best && c.best.user ? ' (set by you)' : ''}</div></div>` : ''}
     ${exportCard}
-    ${VS.album.waiting ? '' : `<div class="vcard fine"><h4>FINE-TUNE</h4>${[['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']].map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vsens="${k}"><b>${(VS.album.sens[k] ?? 50) === 50 ? 'Normal' : (VS.album.sens[k] > 50 ? 'Stricter' : 'Gentler')}</b></label>`).join('')}</div>`}`;
+    ${`<div class="vcard fine"><h4>FINE-TUNE</h4>${[['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']].map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vsens="${k}"><b>${(VS.album.sens[k] ?? 50) === 50 ? 'Normal' : (VS.album.sens[k] > 50 ? 'Stricter' : 'Gentler')}</b></label>`).join('')}</div>`}`;
   bindExport();
   el.querySelectorAll('[data-vsens]').forEach(r => { r.oninput = () => { VS.album.sens[r.dataset.vsens] = +r.value; r.nextElementSibling.textContent = +r.value === 50 ? 'Normal' : +r.value > 50 ? 'Stricter' : 'Gentler'; markDirty(); rescore(); computeView(); renderSide(); renderSteps(); renderStrip(); renderTimeline(); renderTags(); }; r.onchange = () => renderRight(); });
 }

@@ -233,28 +233,12 @@ export function renderStatus() {
   b('#sExport') && (b('#sExport').onclick = () => emit('exportWindow'));
 }
 
-// Before the first cull: pick culling mode, profile, how many to keep and fine-tune, then Start Cull.
+// Before the first cull: options stay in the right panel; the top bar holds Start Cull.
 function renderSetup(el) {
-  const p = S.project, n = S.items.filter(i => !i.missing).length, sv = sensOf();
-  el.innerHTML = `<div class="setup">
-    <div class="big"><div class="ok run" style="--p:0%">${icon('sparkle')}</div><div><h2>Ready to cull</h2><p>${fmtN(n)} photo${n === 1 ? '' : 's'} found. Choose your options, then press Start Cull.</p></div></div>
-    <div class="sopts">
-      <label class="sopt"><small>Culling mode</small><div class="dd"><select id="suMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${p.mode === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div><em id="suModeSub">${MODES[p.mode] ? MODES[p.mode].sub : ''}</em></label>
-      <label class="sopt"><small>Profile</small><div class="dd"><select id="suProf">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></label>
-      <div class="sopt"><small>Photos kept</small><div class="prefs">${Object.entries(PREFS).map(([k, v]) => `<button data-supref="${k}" class="${(p.preference || 'balanced') === k ? 'on' : ''}">${v.label}</button>`).join('')}</div></div>
-      <div class="sopt sfine"><small>Fine-tune <button class="lnk" id="suReset">Back to normal</button></small>${SENS.map(([k, l, d]) => `<label title="${esc(d)}"><span>${l.replace(' sensitivity', '')}</span><input type="range" min="0" max="100" step="5" data-susens="${k}" value="${sv[k]}"><b data-susv="${k}">${sv[k]}</b></label>`).join('')}</div>
-    </div>
-    <button class="btn gold sstart" id="sStart" ${n ? '' : 'disabled'}>${icon('play')}Start Cull</button></div>`;
-  const q = id => el.querySelector(id);
-  q('#suMode').onchange = e => { p.mode = e.target.value; q('#suModeSub').textContent = MODES[p.mode].sub; markDirty(); emit('project'); renderRight(); };
-  q('#suProf').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); renderRight(); };
-  el.querySelectorAll('[data-supref]').forEach(b => b.onclick = () => { p.preference = b.dataset.supref; markDirty(); el.querySelectorAll('[data-supref]').forEach(x => x.classList.toggle('on', x === b)); renderRight(); });
-  el.querySelectorAll('[data-susens]').forEach(r => {
-    r.oninput = () => { q(`[data-susv="${r.dataset.susens}"]`).textContent = r.value; };
-    r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.susens]: +r.value }; markDirty(); renderRight(); };
-  });
-  q('#suReset').onclick = e => { e.preventDefault(); delete p.sens; markDirty(); renderSetup(el); renderRight(); };
-  q('#sStart').onclick = () => startCull();
+  const n = S.items.filter(i => !i.missing).length;
+  el.innerHTML = `<div class="big sready"><div class="ok run" style="--p:0%">${icon('sparkle')}</div><div><h2>Ready to cull</h2><p>${fmtN(n)} photo${n === 1 ? '' : 's'} found. Set the culling mode, profile and fine-tune in the panel on the right, then press Start Cull.</p></div></div>
+    <button class="btn gold sstart" id="sStart" ${n ? '' : 'disabled'}>${icon('play')}Start Cull</button>`;
+  el.querySelector('#sStart').onclick = () => startCull();
 }
 
 // ---------- sidebar ----------
@@ -321,10 +305,9 @@ function renderProjectPanel() {
     <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
   <h4>Analysis</h4>
   <div class="ana">${row('Faces Detected', st.faces)}${row('Closed Eyes', st.closed)}${row('Blurred Photos', st.blurry)}${row('Duplicates (Groups)', st.groups)}${row('Similar Shots (Bursts)', st.bursts)}${row('Exposure Problems', st.exposure)}</div>
-  ${p.waiting ? '<h4>Culling options</h4><p class="note">Choose the culling mode, profile and fine-tune in the bar at the top, then press Start Cull.</p>' : optsHtml()}
+  ${optsHtml()}
   <button class="btn gold wide" id="expOpen">${icon('export')}Export Selected</button>
   <p class="note" style="margin-top:10px">Send to Lightroom Classic, copy to a folder or write rating files. Originals are never modified.</p>`;
-  if (!p.waiting) {
   $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { p.preference = b.dataset.pref; markDirty(); rescore(); refresh(); });
@@ -336,7 +319,6 @@ function renderProjectPanel() {
     r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.sens]: +r.value }; markDirty(); rescore(); refresh(); };
   });
   $('#sensReset').onclick = () => { delete p.sens; markDirty(); rescore(); refresh(); renderProjectPanel(); toast('Sensitivities back to normal'); };
-  }
 }
 const SENS = [
   ['dup', 'Duplicate sensitivity', 'Higher groups more look-alike shots together; lower groups only near-identical ones.'],
