@@ -29,10 +29,10 @@ const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process
   ok('sidebar Export opens the same window', await w.locator('#eSend').isVisible());
   await w.keyboard.press('Escape'); await w.waitForTimeout(300);
   // highlight 3 photos with Ctrl-click, then export only those
-  await w.locator('#cells [data-i="0"] .im').click(); await w.locator('#cells [data-i="1"] .im').click({ modifiers: ['Control'] }); await w.locator('#cells [data-i="2"] .im').click({ modifiers: ['Control'] });
+  await w.locator('#cells [data-i="0"] .im').click(); await w.locator('#cells [data-i="1"] .im').click({ modifiers: ['ControlOrMeta'] }); await w.locator('#cells [data-i="2"] .im').click({ modifiers: ['ControlOrMeta'] });
   await w.locator('#expOpen').click(); await w.waitForTimeout(500);
   const o2 = await w.locator('#eWhich option').allTextContents();
-  ok('highlighted photos offered: ' + o2.join(' | '), o2.some(o => o === 'Photos I highlighted (3)'));
+  ok('highlighted photos offered: ' + o2.join(' | '), o2.some(o => /^Photos I highlighted .*\(3\)$/.test(o)));
   await w.locator('#eWhich').selectOption('hl'); await w.waitForTimeout(200);
   ok('title follows the choice: ' + await w.locator('#eTitle').textContent(), await w.locator('#eTitle').textContent() === 'Export 3 highlighted photos');
   await w.keyboard.press('Escape');

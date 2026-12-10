@@ -448,6 +448,15 @@ table.t th { color: var(--dim); font-weight: 500; }
 .xopt b { display: block; font-size: 16px; margin-bottom: 3px; }
 .xopt span { color: var(--dim); font-size: 14px; line-height: 1.4; }
 .xopt .btn { flex: none; }
+.xopt .chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--ink); }
+.field.ewhich { grid-template-columns: 130px minmax(0, 1fr); }
+.elabels .eline .dd { flex: none; }
+.ewhich .dd { min-width: 0; max-width: 100%; }
+.ewhich .dd select { max-width: 100%; }
+#eWhich { width: 100%; }
+.elabels { display: grid !important; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.elabels .eline { display: flex; gap: 8px; flex-wrap: nowrap; }
+.elabels > span { color: var(--dim); font-size: 14px; }
 .chk { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: 15px; }
 
 /* ===== Title bar: pill navigation ===== */

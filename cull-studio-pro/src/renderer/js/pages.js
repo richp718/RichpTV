@@ -262,18 +262,22 @@ export function renderExport() {
     $('#cShow').onclick = () => api.shell.open(dest);
   };
   $('#rGo').onclick = async () => {
-    const file = await api.saveDialog({ title: 'Save CSV report', defaultPath: (S.settings.exportDir ? S.settings.exportDir + '/' : '') + S.project.name.replace(/[\\/:*?"<>|]/g, '_') + ' report.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
-    if (!file) return;
+    const r = await saveCsv(S.items); if (!r) return;
+    $('#rOut').innerHTML = `<p class="ok-t">Saved ${fmtN(r.rows)} rows.</p>`;
+  };
+}
+// CSV report: one row per photo. Used by the Export page and the Export window.
+async function saveCsv(list, suffix = '') {
+  const file = await api.saveDialog({ title: 'Save CSV report', defaultPath: (S.settings.exportDir ? S.settings.exportDir + '/' : '') + S.project.name.replace(/[\\/:*?"<>|]/g, '_') + (suffix ? ' ' + suffix : '') + ' report.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (!file) return null;
     const H = ['File', 'Other files', 'Folder', 'Captured', 'Camera', 'Lens', 'ISO', 'Aperture', 'Shutter', 'Focal length', 'Decision', 'Decided by', 'Stars', 'Label', 'Suggestion', 'Score', 'Confidence', 'Group', 'Group rank', 'Faces', 'Issues', 'Reasons', 'Analysed from'];
-    const rows = S.items.map(it => {
+    const rows = list.map(it => {
       const m = it.meta || {}, iss = it.issues || {};
       return [it.files[0].path.split(/[\\/]/).pop(), it.files.slice(1).map(f => f.path.split(/[\\/]/).pop()).join(' '), it.files[0].path.replace(/[\\/][^\\/]*$/, ''), fmtTime(it.capture), m.camera, m.lens, m.iso, m.f, m.shutter ? fmtShutter(m.shutter) : '', m.focal,
         it.flag === 1 ? 'Pick' : it.flag === -1 ? 'Reject' : '', it.flag ? (it.flagSource === 'ai' ? 'Automatic' : 'Photographer') : '', it.stars || '', it.label || '', it.rec || '', it.score ?? '', it.conf ?? '', it.g || '', it.gRank || '',
         it.a && it.a.faces ? it.a.faces.filter(f => !f.nf).length : '', Object.keys(iss).filter(k => iss[k] === true).join(' '), (it.reasons || []).map(r => r.t).join('; '), it.err ? 'Error: ' + it.err : it.a ? it.a.src : 'Not analysed'];
     });
-    const r = await api.exportCsv(file, H, rows);
-    $('#rOut').innerHTML = `<p class="ok-t">Saved ${fmtN(r.rows)} rows.</p>`;
-  };
+  return api.exportCsv(file, H, rows);
 }
 export async function runXmp(scope, out) {
   const list = S.items.filter(SCOPES[scope][1]);
@@ -298,49 +302,63 @@ const effFlag = it => it.flag || (it.rec === 'keep' && !it.maybe ? 1 : it.rec ==
 const RAW_RE = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
 export function openExportWindow() {
   if (!S.project) return toast('Open a project first');
-  // Which photos: the Selected ones (default), Selected + Maybe, or the photos highlighted with Ctrl/Shift-click.
+  // Which photos: every choice is right here (no trip to "More export options"). Selected is the default.
   const isMaybe = it => it.flag === 0 && it.maybe;
   const WHICH = {
-    sel: ['Selected photos', it => effFlag(it) === 1],
-    maybe: ['Selected + Maybe photos', it => effFlag(it) === 1 || isMaybe(it)],
-    hl: ['Photos I highlighted', it => S.sel.has(it.id)]
+    sel: ['Selected photos', it => effFlag(it) === 1, 'selected'],
+    maybe: ['Selected + Maybe photos', it => effFlag(it) === 1 || isMaybe(it), 'selected + maybe'],
+    maybeOnly: ['Maybe photos only', isMaybe, 'maybe'],
+    keep: ['Everything except Not selected', it => effFlag(it) !== -1, ''],
+    rejects: ['Not selected photos', it => effFlag(it) === -1, 'not selected'],
+    stars3: ['Rated 3 stars or more', it => it.stars >= 3, 'rated'],
+    all: ['All photos', () => true, ''],
+    hl: [`Photos I highlighted (${CTRL}-click)`, it => S.sel.has(it.id), 'highlighted']
   };
   const which = () => ($('#eWhich') && $('#eWhich').value) || 'sel';
   const sel = () => S.items.filter(WHICH[which()][1]);
-  const opts = Object.entries(WHICH).filter(([k]) => k !== 'maybe' || S.items.some(isMaybe)).filter(([k]) => k !== 'hl' || S.sel.size > 1)
-    .map(([k, v]) => `<option value="${k}">${v[0]} (${fmtN(S.items.filter(v[1]).length)})</option>`).join('');
+  // Copies keep each photo's own decision, except that Selected / Maybe choices are exported as picks.
+  const asPick = () => ['sel', 'maybe', 'maybeOnly'].includes(which());
+  const flagOf = it => (asPick() ? 1 : effFlag(it));
+  const opts = Object.entries(WHICH).map(([k, v]) => { const n = S.items.filter(v[1]).length; return `<option value="${k}" ${n ? '' : 'disabled'}>${v[0]} (${fmtN(n)})</option>`; }).join('');
   modal(`<h3 id="eTitle"></h3>
     <p class="note">Your original photos are never changed, moved or deleted.</p>
     <div class="field ewhich"><span>Photos to export</span><div class="in"><div class="dd"><select id="eWhich">${opts}</select></div></div></div>
-    <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies the selected photos (RAW and JPEG together, with their star ratings and colour labels) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
-    <div class="xopt"><div><b>Copy to a folder</b><span>Copies the selected photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span></div><button class="btn" id="eCopy">Choose folder…</button></div>
-    <div class="xopt"><div><b>Photos already in Lightroom</b><span>Writes ratings and colour labels into .xmp sidecars beside your RAW files: selected = ${esc(S.settings.xmp.pickLabel || 'green')} label, not selected = ${S.settings.xmp.rejectMode === 'none' ? 'nothing' : esc(S.settings.xmp.rejectLabel || 'red') + ' label'}. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
-    <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of every photo with its decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
+    <div class="field ewhich"><span>Labels written</span><div class="in elabels"><span>Selected</span><div class="dd"><select id="ePick"><option value="">No label</option>${LBL.map(l => `<option ${(S.settings.xmp.pickLabel || '') === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <span>Not selected</span><div class="eline"><div class="dd"><select id="eRej"><option value="label" ${S.settings.xmp.rejectMode === 'label' ? 'selected' : ''}>Colour label</option><option value="rating" ${S.settings.xmp.rejectMode === 'rating' ? 'selected' : ''}>Reject (−1)</option><option value="none" ${S.settings.xmp.rejectMode === 'none' ? 'selected' : ''}>Nothing</option></select></div><div class="dd"><select id="eRejL">${LBL.map(l => `<option ${S.settings.xmp.rejectLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div></div>
+    <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies these photos (RAW and JPEG together, with their star ratings and colour labels) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
+    <div class="xopt"><div><b>Copy to a folder</b><span>Copies these photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span><label class="chk"><input type="checkbox" id="eTree"> Keep the folder structure</label></div><button class="btn" id="eCopy">Choose folder…</button></div>
+    <div class="xopt"><div><b>Photos already in Lightroom</b><span>Writes ratings and colour labels (as set above) into .xmp sidecars beside your RAW files. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
+    <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of these photos with their decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
     <div id="eOut"></div>
     <div class="acts"><button class="btn" id="eMore">More export options</button><button class="btn" id="eClose">Close</button></div>`, (b, close) => {
-    const title = () => { const n = sel().length; b.querySelector('#eTitle').textContent = `Export ${fmtN(n)} ${which() === 'hl' ? 'highlighted' : 'selected'} photo${n === 1 ? '' : 's'}`; };
+    const title = () => { const n = sel().length, w = WHICH[which()][2]; b.querySelector('#eTitle').textContent = `Export ${fmtN(n)} ${w ? w + ' ' : ''}photo${n === 1 ? '' : 's'}`; };
+    const saveLabels = async () => { S.settings = await api.settings.set({ xmp: { pickLabel: b.querySelector('#ePick').value || null, rejectMode: b.querySelector('#eRej').value, rejectLabel: b.querySelector('#eRejL').value } }); b.querySelector('#eRejL').disabled = b.querySelector('#eRej').value !== 'label'; };
+    ['#ePick', '#eRej', '#eRejL'].forEach(id => { b.querySelector(id).onchange = saveLabels; });
+    b.querySelector('#eRejL').disabled = b.querySelector('#eRej').value !== 'label';
+    const ws = b.querySelector('#eWhich');
+    if (ws.selectedOptions[0] && ws.selectedOptions[0].disabled) { const f = [...ws.options].find(o => !o.disabled); if (f) ws.value = f.value; }
     title();
-    b.querySelector('#eWhich').onchange = title;
+    ws.onchange = title;
     const out = b.querySelector('#eOut');
     const progress = () => { out.innerHTML = '<div class="prog"><i></i></div>'; api.onExportProgress((n, t) => { const i = out.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; }); };
     b.querySelector('#eClose').onclick = close;
     b.querySelector('#eMore').onclick = () => { close(); emit('page', 'export'); };
     b.querySelector('#eCopy').onclick = async () => {
-      const list = sel(); if (!list.length) return toast('Nothing selected yet');
-      const r0 = await api.pickFolder({ title: `Copy ${list.length} photos to…`, defaultPath: S.settings.exportDir || undefined }); if (!r0) return;
+      const list = sel(); if (!list.length) return toast('No photos in that choice');
+      const r0 = await api.pickFolder({ title: `Copy ${fmtN(list.length)} photos to…`, defaultPath: S.settings.exportDir || undefined }); if (!r0) return;
       const dest = r0[0]; progress();
-      const r = await api.exportCopy(list.map(it => ({ ...wire(it), flag: 1 })), { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: S.settings.xmp });
+      const r = await api.exportCopy(list.map(it => ({ ...wire(it), flag: flagOf(it) })), { dest, keepStructure: b.querySelector('#eTree').checked, writeXmp: true, includeSidecars: true, xmpMap: S.settings.xmp });
       await api.settings.set({ exportDir: dest });
       logActivity('export', 'Exported to a folder', `${fmtN(r.copied)} photos · ${dest.split(/[\\/]/).pop()}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.</p><button class="btn" id="eShow">Open the folder</button>`;
       out.querySelector('#eShow').onclick = () => api.shell.open(dest);
     };
     b.querySelector('#eLr').onclick = async () => {
-      const list = S.items.filter(it => it.a || it.flag);
+      // Sidecars for the chosen photos; Maybe photos count as selected when a Maybe choice is picked.
+      const list = sel(); if (!list.length) return toast('No photos in that choice');
       const raws = list.filter(it => it.files.some(f => RAW_RE.test(f.path))).length;
       progress();
-      const withMaybe = which() === 'maybe';
-      const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: withMaybe && isMaybe(it) ? 1 : effFlag(it) })), S.settings.xmp);
+      const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: isMaybe(it) && asPick() ? 1 : effFlag(it) })), S.settings.xmp);
       logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (${CTRL}+A), then Metadata › Read Metadata from Files.</p>`;
     };
@@ -354,17 +372,21 @@ export function openExportWindow() {
     };
     showWhere();
     b.querySelector('#eSend').onclick = async () => {
-      const list = sel(); if (!list.length) return toast('Nothing selected yet');
+      const list = sel(); if (!list.length) return toast('No photos in that choice');
       const f = await api.lr.find();
       if (!f.exe && !await api.lr.pick()) return;
       progress();
-      const r = await api.lr.send(list.map(it => ({ ...wire(it), flag: 1 })), { album: S.project.name, xmpMap: S.settings.xmp });
+      const r = await api.lr.send(list.map(it => ({ ...wire(it), flag: flagOf(it) })), { album: S.project.name, xmpMap: S.settings.xmp });
       logActivity('lr', 'Sent to Lightroom Classic', `${fmtN(r.copied)} photos · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length || !r.opened ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.${r.opened ? ' Lightroom Classic is opening: in its Import window, check the photos and click <b>Import</b>.' : r.copied ? ` Lightroom could not be started${r.openError ? ' (' + esc(r.openError) + ')' : ''}: in Lightroom, use File › Import and choose this folder.` : ''}</p>
         <p class="note">Tip: in Lightroom's Import window, "Add" keeps the photos in this folder. Ratings and labels come in with them.</p><button class="btn" id="eShow">Open the folder</button>`;
       out.querySelector('#eShow').onclick = () => api.shell.open(r.dest);
     };
-    b.querySelector('#eCsv').onclick = () => { close(); emit('page', 'export'); setTimeout(() => { const x = document.getElementById('rGo'); x && x.scrollIntoView({ block: 'center' }); }, 100); };
+    b.querySelector('#eCsv').onclick = async () => {
+      const list = sel(); if (!list.length) return toast('No photos in that choice');
+      const r = await saveCsv(list, WHICH[which()][2]); if (!r) return;
+      out.innerHTML = `<p class="ok-t">Spreadsheet saved: ${fmtN(r.rows)} photo${r.rows === 1 ? '' : 's'}.</p>`;
+    };
   });
 }
 on('exportWindow', openExportWindow);
