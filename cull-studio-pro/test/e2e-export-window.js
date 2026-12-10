@@ -14,8 +14,7 @@ const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process
   const optsT = await w.locator('#eWhich option').allTextContents();
   console.log(optsT.join(' | '));
   ok('all choices are in the list (8)', optsT.length === 8);
-  await w.locator('#eWhich').click(); await w.waitForTimeout(200);
-  await w.screenshot({ path: shots + '/exp-list.png' }); await w.keyboard.press('Escape');
+  await w.screenshot({ path: shots + '/exp-window.png' });
   const counts = await w.evaluate(() => { const S = window.__cull.S; const e = it => it.flag || (it.rec === 'keep' && !it.maybe ? 1 : it.rec === 'reject' && !it.maybe ? -1 : 0); return { all: S.items.length, rej: S.items.filter(it => e(it) === -1).length }; });
   await w.locator('#eWhich').selectOption('rejects'); await w.waitForTimeout(200);
   ok('title follows the choice: ' + await w.locator('#eTitle').textContent(), new RegExp(`Export ${counts.rej} not selected photo`).test(await w.locator('#eTitle').textContent()));
