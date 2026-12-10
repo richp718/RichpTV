@@ -20,13 +20,15 @@ export async function newVideoAlbum() {
   if (!dirs || !dirs.length) return;
   const name = await promptBox('New video album', 'Name this album. Your clips stay where they are; nothing is moved or copied.', basename(dirs[0]), 'Create album');
   if (!name) return;
-  await createVideoAlbum(dirs, name);
+  await createVideoAlbum(dirs, name, { setup: true });
 }
-export async function createVideoAlbum(dirs, name) {
+// setup: hold the cull until the person has picked Keep and fine-tune and pressed Start Cull.
+export async function createVideoAlbum(dirs, name, opts = {}) {
   if (await testerEnded()) return;
   await saveVideo();
   const now = Date.now();
-  const p = { id: uid(), kind: 'video', name, folders: dirs, created: now, updated: now, lastOpened: now, status: 'new', preference: 'balanced', sens: {}, analysisMs: 0 };
+  const p = { id: uid(), kind: 'video', name, folders: dirs, created: now, updated: now, lastOpened: now, status: opts.setup ? 'setup' : 'new', preference: 'balanced', sens: {}, analysisMs: 0 };
+  if (opts.setup) p.waiting = true;
   await api.projects.save(p.id, JSON.stringify({ ...p, items: [] }));
   await openVideoAlbum(p.id);
   logActivity('new', 'Video album created', name);
@@ -122,7 +124,7 @@ async function eyesFor(c) {
   c.eyes = out; c.eyesDone = true;
 }
 export async function analyseAll() {
-  if (VS.run.active || !VS.album) return;
+  if (VS.run.active || !VS.album || VS.album.waiting) return;
   if (await testerEnded()) return;
   const todo = () => VS.clips.filter(c => !c.missing && ((!c.a && !c.err) || (c.a && !c.eyesDone)));
   if (!todo().length) return;
@@ -206,8 +208,28 @@ function renderSide() {
   el.querySelectorAll('[data-vfmt]').forEach(b => b.onclick = () => { VS.fmt = VS.fmt === b.dataset.vfmt ? null : b.dataset.vfmt; render(); });
   $('#vNew').onclick = newVideoAlbum;
 }
+export async function startVideoCull() {
+  if (!VS.album || await testerEnded()) return;
+  delete VS.album.waiting; VS.album.status = 'new'; markDirty(); saveVideo();
+  render(); analyseAll();
+}
+const VSENS = [['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']];
+const sensWord = v => (v === 50 ? 'Normal' : v > 50 ? 'Stricter' : 'Gentler');
 function renderSteps() {
   const el = $('#vsteps'); if (!el) return;
+  el.classList.toggle('setup', !!(VS.album && VS.album.waiting));
+  if (VS.album && VS.album.waiting) {
+    const n = VS.clips.filter(c => !c.missing).length;
+    el.innerHTML = `<div class="vst done"><i>✓</i>Choose clips<span>${fmtN(n)} clips</span></div>
+      <div class="vsetup"><b>Ready to cull</b><span class="vhint">Choose your options, then press Start Cull.</span>
+        <div class="vkeep" title="How many clips are kept"><span>Keep</span>${[['strict', 'Fewer'], ['balanced', 'Balanced'], ['generous', 'More']].map(([k, l]) => `<button data-vkeep="${k}" class="${(VS.album.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${VSENS.map(([k, l]) => `<label class="vsl"><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vssens="${k}"><b>${sensWord(VS.album.sens[k] ?? 50)}</b></label>`).join('')}
+        <button class="btn gold" id="vStart" ${n ? '' : 'disabled'}>${icon('play')}Start Cull</button></div>`;
+    el.querySelectorAll('[data-vkeep]').forEach(b => b.onclick = () => { VS.album.preference = b.dataset.vkeep; markDirty(); renderSteps(); });
+    el.querySelectorAll('[data-vssens]').forEach(r => { r.oninput = () => { VS.album.sens[r.dataset.vssens] = +r.value; r.nextElementSibling.textContent = sensWord(+r.value); markDirty(); }; r.onchange = () => renderRight(); });
+    $('#vStart').onclick = () => startVideoCull();
+    return;
+  }
   if (!VS.album) { el.innerHTML = `<div class="vst on"><i>1</i>Choose clips<span>MP4, MOV, R3D, BRAW…</span></div><div class="vst"><i>2</i>Culled fast</div><div class="vst"><i>3</i>Review &amp; export</div>`; return; }
   const sm = sumNow(), r = VS.run, done = !r.active && sm.analysed >= sm.total && sm.total;
   const s2 = r.active ? `Clip ${r.done + 1} of ${r.total} · ${r.pct}%` : done ? `Done${VS.album.analysisMs ? ' in ' + fmtDur(VS.album.analysisMs) : ''}` : sm.total ? 'Waiting' : 'No clips found';
@@ -344,7 +366,7 @@ function renderRight() {
     ${c.raw ? `<div class="vcard"><h4>RAW FILE</h4><div class="raw"><div class="ic">${icon('link')}</div><div>${c.proxy ? `Checked using its proxy file<small>${esc(basename(c.proxy))}. The RAW file is never changed; it is what gets exported.</small>` : `No proxy file found<small>${c.files.length > 1 ? c.files.length + ' RAW segments. ' : ''}Select it by hand; automatic checks need a proxy for now.</small>`}</div></div></div>` : ''}
     ${j ? `<div class="vcard why"><h4>${effOf(c) === 'keep' ? 'WHY IT WAS SELECTED' : effOf(c) === 'maybe' ? 'WHY IT IS A MAYBE' : 'WHY IT WAS NOT SELECTED'}${c.flag ? ' <em>(you decided)</em>' : ''}</h4>${j.reasons.map(r => `<div>${ic(r.s)}${esc(r.t)}</div>`).join('')}<div class="bm">Best moment ${fmtT(j.best.in)}–${fmtT(j.best.out)}${c.best && c.best.user ? ' (set by you)' : ''}</div></div>` : ''}
     ${exportCard}
-    <div class="vcard fine"><h4>FINE-TUNE</h4>${[['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']].map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vsens="${k}"><b>${(VS.album.sens[k] ?? 50) === 50 ? 'Normal' : (VS.album.sens[k] > 50 ? 'Stricter' : 'Gentler')}</b></label>`).join('')}</div>`;
+    ${VS.album.waiting ? '' : `<div class="vcard fine"><h4>FINE-TUNE</h4>${[['shake', 'Shake'], ['focus', 'Focus'], ['eyes', 'Closed eyes']].map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="100" value="${VS.album.sens[k] ?? 50}" data-vsens="${k}"><b>${(VS.album.sens[k] ?? 50) === 50 ? 'Normal' : (VS.album.sens[k] > 50 ? 'Stricter' : 'Gentler')}</b></label>`).join('')}</div>`}`;
   bindExport();
   el.querySelectorAll('[data-vsens]').forEach(r => { r.oninput = () => { VS.album.sens[r.dataset.vsens] = +r.value; r.nextElementSibling.textContent = +r.value === 50 ? 'Normal' : +r.value > 50 ? 'Stricter' : 'Gentler'; markDirty(); rescore(); computeView(); renderSide(); renderSteps(); renderStrip(); renderTimeline(); renderTags(); }; r.onchange = () => renderRight(); });
 }

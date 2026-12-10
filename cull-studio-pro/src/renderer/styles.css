@@ -769,3 +769,26 @@ html.video #tabs [data-page=profiles], html.video #tProg { display: none !import
 .vright .vcard.fine label { display: grid !important; grid-template-columns: 82px minmax(0, 1fr) 58px; margin: 0; }
 .vright .vcard.fine input[type=range] { width: 100%; min-width: 0; margin: 0; }
 .vctl[hidden], .vtl[hidden] { display: none !important; }
+/* pre-cull setup in the status bar */
+.status .setup { display: flex; align-items: center; gap: 22px; width: 100%; flex-wrap: wrap; }
+.status .setup .big { flex: 0 1 300px; }
+.status .sopts { display: flex; gap: 18px 22px; flex: 1 1 560px; flex-wrap: wrap; align-items: flex-start; }
+.status .sopt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.status .sopt > small { color: var(--dim); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 10px; align-items: center; }
+.status .sopt select { height: 40px; font-size: 15px; max-width: 280px; }
+.status .sopt .prefs { margin: 0; }
+.status .sfine label { display: grid; grid-template-columns: 92px 120px 28px; align-items: center; gap: 8px; font-size: 14px; }
+.status .sfine label b { font-size: 13px; color: var(--dim); text-align: right; }
+.status .sstart { height: 54px; padding: 0 26px; font-size: 18px; margin-left: auto; }
+.lnk { background: none; border: 0; padding: 0; color: var(--gold); font-size: 12.5px; text-transform: none; letter-spacing: 0; cursor: pointer; text-decoration: underline; }
+.status .sopt .prefs { min-width: 270px; }
+.vsteps.setup { flex-wrap: wrap; }
+.vsteps.setup > .vst { flex: 0 0 auto; }
+.vsetup { flex: 1 1 auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--gold); border-radius: 11px; padding: 6px 8px 6px 14px; font-size: 14px; }
+.vsetup .vhint { color: var(--dim); font-size: 12.5px; }
+.vsetup .vsl { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.vsetup .vsl input { width: 90px; }
+.vsetup .vsl b { color: var(--dim); font-weight: 500; font-size: 12px; width: 52px; }
+.vsetup .btn { margin-left: auto; }
+.status .sopt > em { font-style: normal; color: var(--dim); font-size: 12.5px; }
+.status .sopt select#suMode { min-width: 180px; }

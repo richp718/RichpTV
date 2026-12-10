@@ -2,7 +2,7 @@
 // Same engine and the same grid as Professional Mode; only the controls around it change.
 import { S, $, esc, icon, fmtN, fmtDur, on, emit } from './state.js';
 import { albumSummary, markDirty, rescore, refresh } from './actions.js';
-import { newProject, pauseRun, resumeRun } from './project.js';
+import { newProject, pauseRun, resumeRun, startCull } from './project.js';
 
 export const isSimple = () => S.settings.uiMode === 'simple';
 
@@ -38,7 +38,7 @@ export function renderSimpleBar() {
   const pct = r.total ? Math.round(r.done / r.total * 100) : 0;
   const step2 = running
     ? `<div class="sprog"><div class="pbar"><i style="width:${pct}%"></i></div><span>${fmtN(r.done)} of ${fmtN(r.total)} photos${r.paused ? ' · paused' : ''}</span></div><button class="btn" id="smPause">${r.paused ? 'Resume' : 'Pause'}</button>`
-    : `<span>${done ? `Done${p.analysisMs ? ' in ' + fmtDur(p.analysisMs) : ''}: ${fmtN(sm.selected)} best photos picked` : 'Waiting to start'}</span>`;
+    : `<span>${done ? `Done${p.analysisMs ? ' in ' + fmtDur(p.analysisMs) : ''}: ${fmtN(sm.selected)} best photos picked` : 'Waiting to start'}</span>${p.waiting ? `<button class="btn gold" id="smStart">${icon('play')}Start Cull</button>` : ''}`;
   const tabs = [['selected', 'Selected', sm.selected], ['maybe', 'Maybe', sm.maybe], ['rejected', 'Not selected', sm.rejected], ['all', 'All photos', sm.total]]
     .filter(t => t[0] !== 'maybe' || t[2] > 0);
   el.innerHTML = `<div class="steps">
@@ -52,6 +52,7 @@ export function renderSimpleBar() {
   $('#smNew').onclick = newProject;
   const pb = $('#smPause'); if (pb) pb.onclick = () => (r.paused ? resumeRun() : pauseRun());
   $('#smExport').onclick = () => emit('exportWindow');
+  const st = $('#smStart'); if (st) st.onclick = () => startCull();
   el.querySelectorAll('[data-scat]').forEach(b => b.onclick = () => emit('cat', b.dataset.scat));
   el.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { p.preference = b.dataset.keep; markDirty(); rescore(); refresh(); });
 }

@@ -39,6 +39,7 @@ function statusOf(a) {
   if (S.project && a.id === S.project.id && S.run.active) return { cls: 'run', txt: `Culling ${Math.floor(s.analysed / s.total * 100)}%` };
   if (s.analysed >= s.total) return { cls: 'ok', txt: 'Culled' };
   if (s.analysed > 0) return { cls: 'run', txt: `${Math.floor(s.analysed / s.total * 100)}% culled` };
+  if (a.waiting || (S.project && a.id === S.project.id && S.project.waiting) || (VS.album && a.id === VS.album.id && VS.album.waiting)) return { cls: 'new', txt: 'Ready to cull' };
   return { cls: 'new', txt: 'Not culled' };
 }
 
@@ -83,6 +84,7 @@ function nextStepVideo() {
   const V = VS, go = () => emit('page', 'cull');
   if (!V.album) return { t: 'Choose your clips', d: 'Pick the folder with your video clips. Every clip is checked on this computer for shake, focus, light and closed eyes.', b: 'Create Video Album', go: newProject };
   const s = videoSummary();
+  if (V.album.waiting) return { t: `Set up ${V.album.name}`, d: `${fmtN(s.total)} clips found. Choose how many to keep and the fine-tune, then press Start Cull.`, b: 'Set Up Cull', go };
   if (V.run.active) return { t: `Culling ${V.album.name}`, d: `Clip ${V.run.done + 1} of ${V.run.total}. You can start reviewing while it works.`, b: 'Watch Progress', go };
   if (s.selected) return { t: `${fmtN(s.selected)} clip${s.selected === 1 ? '' : 's'} ready`, d: `${V.album.name} is culled. Check the best moments, then export the clips.`, b: 'Review & Export', go };
   return { t: 'Review the clips', d: 'Nothing is selected yet. Go through the clips.', b: 'Start Review', go };
@@ -93,6 +95,7 @@ function nextStep() {
   if (!S.project) return { t: 'Open an album', d: 'Pick an album below to continue culling.', b: 'Open Latest Album', go: () => albums[0] && open(albums[0].id) };
   const s = albumSummary();
   if (S.run.active) return { t: `Culling ${S.project.name}`, d: `${fmtN(s.analysed)} of ${fmtN(s.total)} photos analysed. You can start reviewing while it works.`, b: 'Watch Progress', go: () => emit('page', 'cull') };
+  if (S.project.waiting) return { t: `Set up ${S.project.name}`, d: `${fmtN(s.total)} photos found. Choose the culling mode, profile and fine-tune, then press Start Cull.`, b: 'Set Up Cull', go: () => emit('page', 'cull') };
   if (s.analysed < s.total) return { t: 'Finish culling', d: `${fmtN(s.total - s.analysed)} photos in ${S.project.name} are not analysed yet.`, b: 'Continue Culling', go: () => { emit('page', 'cull'); analyse(S.items); } };
   if (s.maybe) return { t: `Check ${fmtN(s.maybe)} borderline photo${s.maybe === 1 ? '' : 's'}`, d: 'These were only just kept. A quick look decides them before you export.', b: 'Review Maybe', go: () => { emit('page', 'cull'); emit('cat', 'maybe'); } };
   if (s.selected) return { t: `${fmtN(s.selected)} photos ready`, d: `${S.project.name} is culled. Export the selection to a folder or to Lightroom Classic.`, b: 'Export Selection', go: () => emit('exportWindow') };

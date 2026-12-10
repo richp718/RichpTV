@@ -93,6 +93,7 @@ function startTick() {
 }
 export function analyse(list, force) {
   if (isEnded()) return; // tester period over: no new culling (albums still open and export)
+  if (S.project && S.project.waiting) { emit('progress'); return; } // set up first; Start Cull begins it
   const todo = list.filter(it => !it.a && !it.missing && (force || !it.err));
   if (force) todo.forEach(it => { it.err = null; });
   if (!todo.length) { emit('progress'); return; }
@@ -103,6 +104,14 @@ export function analyse(list, force) {
   S.project.status = 'analysing';
   emit('progress');
   pump();
+}
+export async function startCull() {
+  if (!S.project) return;
+  if (await testerEnded()) return;
+  delete S.project.waiting; S.project.status = 'new'; markDirty(true);
+  rescore(); refresh();
+  analyse(S.items);
+  save();
 }
 export function pauseRun() { S.run.paused = true; S.project.status = 'paused'; emit('progress'); markDirty(); }
 export function resumeRun() {
@@ -184,13 +193,15 @@ export async function newProject() {
   if (!dirs || !dirs.length) return;
   const name = await promptBox('New project', 'Name this project. Your photos stay where they are; nothing is moved or copied.', basename(dirs[0]), 'Create project');
   if (!name) return;
-  await createProject(dirs, name);
+  await createProject(dirs, name, { setup: S.settings.uiMode !== 'simple' });
 }
-export async function createProject(dirs, name) {
+// setup: hold the cull until the person has picked culling mode, profile and fine-tune and pressed Start Cull.
+export async function createProject(dirs, name, opts = {}) {
   if (await testerEnded()) return;
   await save();
   const now = Date.now();
-  const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.uiMode === 'simple' ? 'auto' : S.settings.mode, preference: S.settings.preference, target: 0, status: 'new', analysisMs: 0 };
+  const p = { id: uid(), name, folders: dirs, created: now, updated: now, lastOpened: now, profileId: S.settings.defaultProfile, mode: S.settings.uiMode === 'simple' ? 'auto' : S.settings.mode, preference: S.settings.preference, target: 0, status: opts.setup ? 'setup' : 'new', analysisMs: 0 };
+  if (opts.setup) p.waiting = true;
   await api.projects.save(p.id, JSON.stringify({ ...p, items: [] }));
   await openProject(p.id, true);
   logActivity('new', 'Album created', name);

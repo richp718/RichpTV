@@ -4,7 +4,7 @@ import { albumSummary, current, computeView, refresh, setFlag, setStars, setLabe
 import { sensOf, stacking } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
-import { pauseRun, resumeRun, cancelRun, newProject } from './project.js';
+import { pauseRun, resumeRun, cancelRun, newProject, startCull } from './project.js';
 
 const GAP = 14, FOOT = 58, LIST_H = 58, HEAD_H = 34;
 const LABEL_COL = { red: '#ef4444', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6', purple: '#a855f7' };
@@ -55,7 +55,7 @@ function cardHtml(it, i) {
   const stackB = stacking() && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
-  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
+  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : S.project && S.project.waiting ? 'Press Start Cull' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
   <div class="ft"><div class="ftr"><div class="stars">${starHtml(it.stars)}</div>${flagBtns(it)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
 }
 function rowHtml(it) {
@@ -201,6 +201,7 @@ function statHtml(label, ic, value, color) { return `<div class="stat"><small>${
 export function renderStatus() {
   const el = $('#status');
   if (!S.project) { el.innerHTML = `<div class="big"><div><h2>No project open</h2><p>Create a project from a shoot folder to begin.</p></div></div><button class="btn gold" id="sNew">${icon('plus')}New project</button>`; $('#sNew').onclick = newProject; return; }
+  if (S.project.waiting && !S.run.active) return renderSetup(el);
   const st = projectStats(S.items), r = S.run;
   let head;
   if (r.active) {
@@ -230,6 +231,30 @@ export function renderStatus() {
   b('#sResume') && (b('#sResume').onclick = resumeRun);
   b('#sReview').onclick = () => emit('cat', 'review');
   b('#sExport') && (b('#sExport').onclick = () => emit('exportWindow'));
+}
+
+// Before the first cull: pick culling mode, profile, how many to keep and fine-tune, then Start Cull.
+function renderSetup(el) {
+  const p = S.project, n = S.items.filter(i => !i.missing).length, sv = sensOf();
+  el.innerHTML = `<div class="setup">
+    <div class="big"><div class="ok run" style="--p:0%">${icon('sparkle')}</div><div><h2>Ready to cull</h2><p>${fmtN(n)} photo${n === 1 ? '' : 's'} found. Choose your options, then press Start Cull.</p></div></div>
+    <div class="sopts">
+      <label class="sopt"><small>Culling mode</small><div class="dd"><select id="suMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${p.mode === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div><em id="suModeSub">${MODES[p.mode] ? MODES[p.mode].sub : ''}</em></label>
+      <label class="sopt"><small>Profile</small><div class="dd"><select id="suProf">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></label>
+      <div class="sopt"><small>Photos kept</small><div class="prefs">${Object.entries(PREFS).map(([k, v]) => `<button data-supref="${k}" class="${(p.preference || 'balanced') === k ? 'on' : ''}">${v.label}</button>`).join('')}</div></div>
+      <div class="sopt sfine"><small>Fine-tune <button class="lnk" id="suReset">Back to normal</button></small>${SENS.map(([k, l, d]) => `<label title="${esc(d)}"><span>${l.replace(' sensitivity', '')}</span><input type="range" min="0" max="100" step="5" data-susens="${k}" value="${sv[k]}"><b data-susv="${k}">${sv[k]}</b></label>`).join('')}</div>
+    </div>
+    <button class="btn gold sstart" id="sStart" ${n ? '' : 'disabled'}>${icon('play')}Start Cull</button></div>`;
+  const q = id => el.querySelector(id);
+  q('#suMode').onchange = e => { p.mode = e.target.value; q('#suModeSub').textContent = MODES[p.mode].sub; markDirty(); emit('project'); renderRight(); };
+  q('#suProf').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); renderRight(); };
+  el.querySelectorAll('[data-supref]').forEach(b => b.onclick = () => { p.preference = b.dataset.supref; markDirty(); el.querySelectorAll('[data-supref]').forEach(x => x.classList.toggle('on', x === b)); renderRight(); });
+  el.querySelectorAll('[data-susens]').forEach(r => {
+    r.oninput = () => { q(`[data-susv="${r.dataset.susens}"]`).textContent = r.value; };
+    r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.susens]: +r.value }; markDirty(); renderRight(); };
+  });
+  q('#suReset').onclick = e => { e.preventDefault(); delete p.sens; markDirty(); renderSetup(el); renderRight(); };
+  q('#sStart').onclick = () => startCull();
 }
 
 // ---------- sidebar ----------
@@ -276,6 +301,16 @@ function renderProjectPanel() {
   const row = (l, v) => `${done ? icon('check') : `<span></span>`}<span>${l}</span><b class="${st.analysed ? '' : 'na'}">${st.analysed ? fmtN(v) : '—'}</b>`;
   const m = MODES[p.mode] || MODES.assisted;
   const sm = albumSummary(); // same counts as the sidebar and the export window (AI suggestions included)
+  const optsHtml = () => `  <h4>Culling Mode</h4>
+  <button class="mode" id="modeBtn">${icon(m.ic)}<div><b>${m.name}</b><small>${m.sub}</small></div>${icon('chev', 'chev')}</button>
+  ${modesOpen ? `<div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}">${icon(v.ic)}<div><b>${v.name}</b><small>${v.sub}</small></div></button>`).join('')}</div>` : ''}
+  <div class="prefs">${Object.entries(PREFS).map(([k, v]) => `<button data-pref="${k}" class="${p.preference === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+  <div class="target"><span>Target keeps</span><input type="number" min="0" step="10" id="target" value="${p.target || ''}" placeholder="None"><span class="note">optional</span></div>
+  ${S.scoreInfo && S.scoreInfo.targetNote ? `<p class="note">${esc(S.scoreInfo.targetNote)}</p>` : ''}
+  <div class="target"><span>Profile</span><div class="dd" style="flex:1"><select id="profSel" style="width:100%;height:40px;font-size:15px">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
+  <h4>Fine-tune</h4>
+  <div class="fine">${SENS.map(([k, l, d]) => `<label>${l}<b data-sv="${k}">${sensOf()[k]}</b><small>${d}</small><input type="range" min="0" max="100" step="5" data-sens="${k}" value="${sensOf()[k]}"></label>`).join('')}
+    <button class="btn" id="sensReset">Back to normal</button></div>`;
   el.innerHTML = `<h4>Project Summary</h4>
   <div class="kv"><span>Total Photos</span><b>${fmtN(st.total)}</b>
     <span class="g">Selected</span><b class="g">${fmtN(sm.selected)} (${pct(sm.selected, st.total)}%)</b>
@@ -286,18 +321,10 @@ function renderProjectPanel() {
     <span>Processing time</span><b>${p.analysisMs ? fmtDur(p.analysisMs + (S.run.active ? S.run.elapsed : 0)) : S.run.active ? fmtDur(S.run.elapsed) : '—'}</b></div>
   <h4>Analysis</h4>
   <div class="ana">${row('Faces Detected', st.faces)}${row('Closed Eyes', st.closed)}${row('Blurred Photos', st.blurry)}${row('Duplicates (Groups)', st.groups)}${row('Similar Shots (Bursts)', st.bursts)}${row('Exposure Problems', st.exposure)}</div>
-  <h4>Culling Mode</h4>
-  <button class="mode" id="modeBtn">${icon(m.ic)}<div><b>${m.name}</b><small>${m.sub}</small></div>${icon('chev', 'chev')}</button>
-  ${modesOpen ? `<div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}">${icon(v.ic)}<div><b>${v.name}</b><small>${v.sub}</small></div></button>`).join('')}</div>` : ''}
-  <div class="prefs">${Object.entries(PREFS).map(([k, v]) => `<button data-pref="${k}" class="${p.preference === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
-  <div class="target"><span>Target keeps</span><input type="number" min="0" step="10" id="target" value="${p.target || ''}" placeholder="None"><span class="note">optional</span></div>
-  ${S.scoreInfo && S.scoreInfo.targetNote ? `<p class="note">${esc(S.scoreInfo.targetNote)}</p>` : ''}
-  <div class="target"><span>Profile</span><div class="dd" style="flex:1"><select id="profSel" style="width:100%;height:40px;font-size:15px">${allProfiles(S.settings.customProfiles).map(x => `<option value="${x.id}" ${x.id === p.profileId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
-  <h4>Fine-tune</h4>
-  <div class="fine">${SENS.map(([k, l, d]) => `<label>${l}<b data-sv="${k}">${sensOf()[k]}</b><small>${d}</small><input type="range" min="0" max="100" step="5" data-sens="${k}" value="${sensOf()[k]}"></label>`).join('')}
-    <button class="btn" id="sensReset">Back to normal</button></div>
+  ${p.waiting ? '<h4>Culling options</h4><p class="note">Choose the culling mode, profile and fine-tune in the bar at the top, then press Start Cull.</p>' : optsHtml()}
   <button class="btn gold wide" id="expOpen">${icon('export')}Export Selected</button>
   <p class="note" style="margin-top:10px">Send to Lightroom Classic, copy to a folder or write rating files. Originals are never modified.</p>`;
+  if (!p.waiting) {
   $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { p.preference = b.dataset.pref; markDirty(); rescore(); refresh(); });
@@ -309,6 +336,7 @@ function renderProjectPanel() {
     r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.sens]: +r.value }; markDirty(); rescore(); refresh(); };
   });
   $('#sensReset').onclick = () => { delete p.sens; markDirty(); rescore(); refresh(); renderProjectPanel(); toast('Sensitivities back to normal'); };
+  }
 }
 const SENS = [
   ['dup', 'Duplicate sensitivity', 'Higher groups more look-alike shots together; lower groups only near-identical ones.'],
