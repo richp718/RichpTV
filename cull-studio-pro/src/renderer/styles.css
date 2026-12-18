@@ -814,3 +814,23 @@ html.video #tabs [data-page=profiles], html.video #tProg { display: none !import
 #mbox:has(.stw) { padding: 20px 24px; }
 #mbox:has(.stw) .acts { margin-top: 10px; }
 .stw + .field { padding: 8px 0; }
+/* Styles window: Adjust sliders and presets */
+#mbox:has(.stw) { width: min(1480px, 97vw); }
+.stw { grid-template-columns: 220px minmax(0, 1fr) 270px; }
+.stadj { display: flex; flex-direction: column; gap: 4px; max-height: 62vh; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+.stadjh { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.stadj h5 { margin: 10px 0 0; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.stadj .sl { display: flex; flex-direction: column; gap: 0; cursor: default; }
+.stadj .sl label { display: flex; justify-content: space-between; font-size: 13.5px; }
+.stadj .sl output { color: var(--dim); font-variant-numeric: tabular-nums; }
+.stadj .sl input { width: 100%; margin: 2px 0 4px; }
+.stadj .chk { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; }
+.stadj .note { margin: 4px 0 0; font-size: 12.5px; }
+.stadj .note[hidden] { display: none; }
+.stsave { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.stsave input { height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); padding: 0 10px; font: inherit; font-size: 14px; }
+.stsave .btn { height: 38px; font-size: 14px; justify-content: center; }
+.stsave .btn[hidden] { display: none; }
+.lnk { background: none; border: 0; color: var(--gold); cursor: pointer; font: inherit; font-size: 13.5px; padding: 2px 4px; }
+.lnk:disabled { color: var(--dim); opacity: .5; cursor: default; }
+@media (max-width: 1150px) { .stw { grid-template-columns: 200px minmax(0, 1fr); } .stadj { grid-column: 1 / -1; max-height: none; } }

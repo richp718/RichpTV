@@ -27,6 +27,8 @@ This is a **tester version**: it says TESTER at the top and works **until Januar
 
 After culling, click **Edit with a Style** (Pro: right panel; Simple: **Style** next to Export). Pick a built-in style, or **Load from Lightroom (.xmp)** to use your own look. In Lightroom Classic, select a photo you edited and press Ctrl+S (⌘S on Mac): that saves its .xmp next to the photo. An exported preset .xmp works too. Drag the line on the photo to compare before and after, then **Apply**.
 
+**Make your own preset:** use the **Adjust** sliders on the right of the Styles window (on a style, or on "No style" to start from scratch), type a name and press **Save as preset**. Change one of your presets and press **Update** to save the change. Warmth and Tint work on JPEG photos; for RAW photos set white balance in Lightroom.
+
 Please test this in Lightroom Classic, it is new:
 1. Apply a style, then **Export › Send to Lightroom** and import.
 2. Check that the photos open in Lightroom with the style's sliders set (Basic, Tone Curve, HSL, Color Grading), for both RAW and JPEG photos.

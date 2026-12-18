@@ -3,7 +3,7 @@
 // are sent there) or save finished JPEGs. Originals are never changed.
 import { S, $, esc, icon, fmtN, toast, modal, uid, previewUrl, displayName, emit, on } from './state.js';
 import { save, markDirty, refresh, logActivity } from './actions.js';
-import { BUILTIN, builtinById, parseStyleXmp, settingsFor, autoEv, isRawPath, render, previewLimits } from './develop.mjs';
+import { BUILTIN, builtinById, parseStyleXmp, settingsFor, autoEv, totalEv, isRawPath, render, previewLimits, SLIDERS, sliderValue, setSlider } from './develop.mjs';
 import { photoChoices } from './pages.js';
 
 const api = window.api;
@@ -15,9 +15,13 @@ export const styleById = id => builtinById(id) || userStyles().find(s => s.id ==
 export function devFor(it) {
   if (!it.style) return null;
   const st = styleById(it.style.id); if (!st) return null;
-  return settingsFor(st, { ev: it.style.auto ? it.style.ev || 0 : null, wb: !!it.style.wb, raw: isRawPath(it.files[0].path) });
+  return settingsFor(st, { ev: totalEv(st, it.style.auto ? it.style.ev || 0 : null), wb: !!it.style.wb, raw: isRawPath(it.files[0].path) });
 }
-const evFor = (it, st, auto) => (auto ? autoEv(it.a, st.evBias || 0) : null);
+// The per-photo brightness (stored with the photo), and the exposure written (with a preset's own change).
+const autoFor = (it, st, auto) => (auto ? autoEv(it.a, st.evBias || 0) : null);
+const evFor = (it, st, auto) => totalEv(st, autoFor(it, st, auto));
+const NONE = { id: '', name: 'No style', crs: {}, el: {} };
+const fmtV = (k, v) => (k === 'ev' ? (v > 0 ? '+' : '') + v.toFixed(2) : (v > 0 && k !== 'GrainAmount' ? '+' : '') + Math.round(v));
 
 async function loadFromLightroom() {
   const files = await api.style.pick();
@@ -56,6 +60,18 @@ export function openStylesWindow(preset) {
           <p class="note" id="stLim"></p>
         </div>
       </div>
+      <div class="stadj" id="stAdj">
+        <div class="stadjh"><b>Adjust</b><button class="lnk" id="stReset" title="Back to the style's own settings">Reset</button></div>
+        <div id="stSl"></div>
+        <label class="chk"><input type="checkbox" id="stGray"> Black &amp; white</label>
+        <p class="note" id="stWbNote" hidden></p>
+        <div class="stsave">
+          <input id="stPName" maxlength="60" placeholder="Preset name" spellcheck="false">
+          <button class="btn gold" id="stSaveNew">Save as preset</button>
+          <button class="btn" id="stUpd" hidden></button>
+        </div>
+        <p class="note">Double-click a slider to put it back.</p>
+      </div>
     </div>
     <div class="field ewhich"><span>Photos</span><div class="in"><div class="dd"><select id="stWhich">${opts()}</select></div></div></div>
     <div id="stOut"></div>
@@ -65,7 +81,11 @@ export function openStylesWindow(preset) {
     if (ws.selectedOptions[0] && ws.selectedOptions[0].disabled) { const f = [...ws.options].find(o => !o.disabled); if (f) { ws.value = f.value; which = f.value; } }
     const startIdx = () => { const l = list(), c = S.items[S.cur]; const i = c ? l.indexOf(c) : -1; return i >= 0 ? i : 0; };
     idx = startIdx();
-    const style = () => (sid ? styleById(sid) : null);
+    // work: slider changes not saved yet ({crs, el, evAdj, adjWb}), on top of the chosen style
+    let work = null, dropArmed = null;
+    const base = () => (sid ? styleById(sid) : null) || NONE;
+    const style = () => (work ? { ...base(), ...work, id: base().id, name: base().name } : sid ? styleById(sid) : null);
+    const isUser = () => !!sid && sid.startsWith('u-');
 
     function drawList() {
       const u = userStyles();
@@ -74,26 +94,31 @@ export function openStylesWindow(preset) {
         <h5>Your styles</h5>${u.length ? u.map(item).join('') : '<p class="note">Load an edited photo\'s .xmp from Lightroom Classic (select it, press Ctrl+S / ⌘S to save it next to the photo) or a preset you exported.</p>'}
         <button class="btn wide" id="stLoad">${icon('plus')}Load from Lightroom (.xmp)…</button>
         <button class="stitem none ${sid === '' ? 'on' : ''}" data-sid=""><b>No style</b><small>Remove the style from these photos</small></button>`;
-      q('#stList').querySelectorAll('[data-sid]').forEach(x => x.onclick = e => { if (e.target.dataset.rm) return; sid = x.dataset.sid; drawList(); update(); });
+      q('#stList').querySelectorAll('[data-sid]').forEach(x => x.onclick = e => {
+        if (e.target.dataset.rm) return;
+        if (work && x.dataset.sid !== sid && dropArmed !== x.dataset.sid) { dropArmed = x.dataset.sid; toast('Your slider changes are not saved: press "Save as preset", or click that style again to drop them', 5000); return; }
+        if (x.dataset.sid !== sid) work = null;
+        dropArmed = null; sid = x.dataset.sid; drawList(); update();
+      });
       q('#stList').querySelectorAll('[data-rm]').forEach(x => x.onclick = async e => {
         e.stopPropagation();
         const id = x.dataset.rm, used = S.items.filter(it => it.style && it.style.id === id).length;
         if (used) { toast(`That style is on ${fmtN(used)} photo${used === 1 ? '' : 's'}: apply another style or "No style" to them first`, 5000); return; }
         S.settings = await api.settings.set({ styles: userStyles().filter(s => s.id !== id) });
-        if (sid === id) sid = 'b-clean';
+        if (sid === id) { sid = 'b-clean'; work = null; }
         drawList(); update();
       });
-      q('#stLoad').onclick = async () => { const a = await loadFromLightroom(); if (a.length) { sid = a[a.length - 1].id; drawList(); update(); toast(`Loaded ${a.length === 1 ? '"' + a[0].name + '"' : a.length + ' styles'}`); } };
+      q('#stLoad').onclick = async () => { const a = await loadFromLightroom(); if (a.length) { sid = a[a.length - 1].id; work = null; drawList(); update(); toast(`Loaded ${a.length === 1 ? '"' + a[0].name + '"' : a.length + ' styles'}`); } };
     }
 
     // ----- before / after -----
-    let base = null, token = 0;
+    let photo = null, token = 0;
     const B = q('#stB'), A = q('#stA');
     async function loadPhoto() {
       const l = list(), it = l[idx];
       q('#stName').textContent = it ? `${displayName(it)} · ${idx + 1} of ${fmtN(l.length)}` : 'No photos in that choice';
       q('#stPrev').disabled = q('#stNext').disabled = l.length < 2;
-      base = null; q('#stWait').hidden = false; q('#stWait').textContent = it ? 'Loading…' : 'No photos';
+      photo = null; q('#stWait').hidden = false; q('#stWait').textContent = it ? 'Loading…' : 'No photos';
       if (!it) { B.width = A.width = 1; return; }
       const t = ++token;
       try {
@@ -104,17 +129,22 @@ export function openStylesWindow(preset) {
         const w = Math.round(img.width * r), h = Math.round(img.height * r);
         B.width = A.width = w; B.height = A.height = h;
         const g = B.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h); img.close();
-        base = { it, data: g.getImageData(0, 0, w, h) };
+        const sw = Math.max(1, Math.round(w / 2)), sh = Math.max(1, Math.round(h / 2)), sc = new OffscreenCanvas(sw, sh), sg = sc.getContext('2d');
+        sg.drawImage(B, 0, 0, sw, sh);
+        photo = { it, data: g.getImageData(0, 0, w, h), small: sg.getImageData(0, 0, sw, sh) };
         box.style.aspectRatio = `${w} / ${h}`;
         drawAfter();
       } catch (e) { if (t === token) q('#stWait').textContent = 'This photo could not be shown'; }
     }
-    function drawAfter() {
-      if (!base) return;
-      const st = style(), g = A.getContext('2d');
-      const d = new ImageData(new Uint8ClampedArray(base.data.data), base.data.width, base.data.height);
-      if (st) { const s = settingsFor(st, { ev: evFor(base.it, st, auto), wb, raw: isRawPath(base.it.files[0].path) }); render(d.data, d.width, d.height, s.crs, s.el, { seed: 7 }); }
-      g.putImageData(d, 0, 0);
+    // fast: the half-size copy, while a slider moves
+    function drawAfter(fast) {
+      if (!photo) return;
+      const st = style(), g = A.getContext('2d'), src = fast ? photo.small : photo.data;
+      const d = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height);
+      if (st) { const s = settingsFor(st, { ev: evFor(photo.it, st, auto), wb, raw: isRawPath(photo.it.files[0].path) }); render(d.data, d.width, d.height, s.crs, s.el, { seed: 7 }); }
+      if (fast) { const c = new OffscreenCanvas(d.width, d.height); c.getContext('2d').putImageData(d, 0, 0); g.drawImage(c, 0, 0, A.width, A.height); }
+      else g.putImageData(d, 0, 0);
+      wbNote();
       q('#stWait').hidden = true;
       setSplit(split);
     }
@@ -133,16 +163,76 @@ export function openStylesWindow(preset) {
         : `The preview is close, not exact: Lightroom shows the style exactly once the photos are sent there.${lim.length ? ` Lightroom only: ${esc(lim.join(', '))}.` : ''}${n2.length ? ` Not copied (they belong to one photo): ${esc(n2.join(' and '))}.` : ''}`;
       q('#stApply').textContent = st ? `Apply to ${fmtN(n)} photo${n === 1 ? '' : 's'}` : `Remove the style from ${fmtN(n)} photo${n === 1 ? '' : 's'}`;
       q('#stApply').disabled = !n; q('#stJpeg').disabled = !n || !st;
+      drawSliders();
       drawAfter();
     }
+
+    // ----- sliders and presets -----
+    function drawSliders() {
+      const st = style();
+      q('#stSl').innerHTML = SLIDERS.map(([g, l]) => `<h5>${g}</h5>` + l.map(d => { const v = sliderValue(st, d.k); return `<div class="sl" data-k="${d.k}"><label><span>${d.label}</span><output>${fmtV(d.k, v)}</output></label><input type="range" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}"></div>`; }).join('')).join('');
+      q('#stSl').querySelectorAll('.sl').forEach(row => {
+        const k = row.dataset.k, inp = row.querySelector('input');
+        inp.oninput = () => { change(k, +inp.value); row.querySelector('output').textContent = fmtV(k, +inp.value); };
+        inp.onchange = () => drawAfter();
+        row.ondblclick = () => { const v = sliderValue(sid ? styleById(sid) : null, k); inp.value = v; change(k, v); row.querySelector('output').textContent = fmtV(k, v); drawAfter(); };
+      });
+      q('#stGray').checked = !!st && String(st.crs.ConvertToGrayscale).toLowerCase() === 'true';
+      const b = base();
+      q('#stReset').disabled = !work;
+      q('#stUpd').hidden = !(isUser() && work);
+      q('#stUpd').textContent = `Update "${b.name}"`;
+      const nm = q('#stPName');
+      if (!nm.dataset.typed) nm.value = isUser() ? b.name : sid ? 'My ' + b.name : 'My style';
+    }
+    let pend = false;
+    function change(k, v) {
+      if (!work) { const b = base(); work = { crs: { ...b.crs }, el: { ...b.el }, evAdj: b.evAdj || 0, adjWb: !!b.adjWb }; }
+      setSlider(work, k, v);
+      refreshButtons();
+      if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; drawAfter(true); }); }
+    }
+    function refreshButtons() {
+      const n = list().length;
+      q('#stReset').disabled = !work; q('#stUpd').hidden = !(isUser() && work);
+      q('#stApply').textContent = style() ? `Apply to ${fmtN(n)} photo${n === 1 ? '' : 's'}` : `Remove the style from ${fmtN(n)} photo${n === 1 ? '' : 's'}`;
+      q('#stJpeg').disabled = !n || !style();
+    }
+    function wbNote() {
+      const st = style(), it = photo && photo.it, el = q('#stWbNote');
+      const on = !!(st && st.adjWb && it && isRawPath(it.files[0].path));
+      el.hidden = !on;
+      if (on) el.textContent = 'This is a RAW photo: Lightroom keeps a RAW photo\'s white balance as the camera set it, so Warmth and Tint are used on JPEG and TIFF photos only. Set a RAW photo\'s white balance in Lightroom.';
+    }
+    q('#stPName').oninput = e => { e.target.dataset.typed = e.target.value ? '1' : ''; };
+    q('#stGray').onchange = e => { change('ConvertToGrayscale', 0); if (e.target.checked) work.crs.ConvertToGrayscale = 'True'; else delete work.crs.ConvertToGrayscale; drawAfter(); };
+    q('#stReset').onclick = () => { work = null; dropArmed = null; update(); };
+    // Save the sliders as a preset of your own (a new one, or over the chosen one of yours)
+    async function savePreset(over) {
+      const st = style(); if (!st) return null;
+      const name = (q('#stPName').value.trim() || 'My style').slice(0, 60);
+      const rec = { name, crs: { ...st.crs }, el: { ...st.el }, evAdj: st.evAdj || 0, evBias: st.evBias || 0, adjWb: !!st.adjWb, notes: st.notes || {}, desc: 'Your preset' + (sid && !over ? ' · from ' + base().name : ''), made: Date.now() };
+      let id;
+      if (over && isUser()) { id = sid; S.settings = await api.settings.set({ styles: userStyles().map(s => (s.id === sid ? { ...s, ...rec, desc: s.desc && s.desc.startsWith('Your preset') ? s.desc : rec.desc } : s)) }); }
+      else { id = 'u-' + uid(); S.settings = await api.settings.set({ styles: [...userStyles(), { id, ...rec, added: Date.now() }] }); }
+      const used = S.items.filter(it => it.style && it.style.id === id).length;
+      sid = id; work = null; dropArmed = null; q('#stPName').dataset.typed = '';
+      drawList(); update();
+      toast(over ? `"${name}" updated${used ? `: the ${fmtN(used)} photo${used === 1 ? '' : 's'} with it change too` : ''}` : `Saved as your preset "${name}"`, 4000);
+      return id;
+    }
+    q('#stSaveNew').onclick = () => savePreset(false);
+    q('#stUpd').onclick = () => savePreset(true);
     q('#stAuto').onchange = e => { auto = e.target.checked; drawAfter(); };
     q('#stWb').onchange = e => { wb = e.target.checked; drawAfter(); };
     ws.onchange = () => { which = ws.value; idx = startIdx(); update(); loadPhoto(); };
     q('#stClose').onclick = close;
 
     q('#stApply').onclick = async () => {
-      const st = style(), l = list(); if (!l.length) return;
-      for (const it of l) { if (st) it.style = { id: st.id, auto, ev: evFor(it, st, auto), wb }; else delete it.style; }
+      const l = list(); if (!l.length) return;
+      if (work) await savePreset(false); // a style on photos is always a saved one
+      const st = style();
+      for (const it of l) { if (st) it.style = { id: st.id, auto, ev: autoFor(it, st, auto), wb }; else delete it.style; }
       markDirty(); await save(true); refresh();
       if (st) S.settings = await api.settings.set({ lastStyle: st.id });
       logActivity('style', st ? 'Style applied' : 'Style removed', `${st ? st.name + ' · ' : ''}${fmtN(l.length)} photos · ${S.project.name}`);

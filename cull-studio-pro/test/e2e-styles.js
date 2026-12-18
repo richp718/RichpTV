@@ -89,13 +89,43 @@ fs.writeFileSync(LR, `<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Cor
   ok(`per-photo brightness replaced the style's exposure (${[...evs].join(' ')})`, evs.size >= 2 && !evs.has(undefined));
   ok('white balance left as the camera had it', jc.every(x => !/crs:Temperature=/.test(x.xml)));
   ok('originals untouched', JSON.stringify(hashAll()) === JSON.stringify(before) && !walk(demo).some(f => /\.xmp$/i.test(f)));
+  // sliders and presets of your own
+  await w.keyboard.press('Escape'); await w.waitForTimeout(300);
+  await w.locator('#styleOpen').click(); await w.waitForTimeout(800);
+  for (let i = 0; i < 40 && !(await w.locator('#stWait').isHidden()); i++) await w.waitForTimeout(250);
+  ok('Adjust sliders shown (15)', await w.locator('#stSl .sl').count() === 15);
+  ok('sliders start at the chosen style\'s values (Highlights -58)', await w.locator('.sl[data-k="Highlights2012"] input').inputValue() === '-58');
+  const slide = (k, v) => w.evaluate(([k, v]) => { const i = document.querySelector(`.sl[data-k="${k}"] input`); i.value = v; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }, [k, v]);
+  const pic = () => w.evaluate(() => { const A = document.querySelector('#stA'); const a = A.getContext('2d').getImageData(0, 0, A.width, A.height).data; let s = 0; for (let i = 0; i < a.length; i += 64) s += a[i] + a[i + 1] + a[i + 2]; return s; });
+  const p0 = await pic();
+  await slide('Contrast2012', 40); await slide('ev', 0.5); await slide('IncrementalTemperature', 20); await slide('GrainAmount', 15); await w.waitForTimeout(500);
+  ok('moving sliders changes the after picture', (await pic()) !== p0);
+  ok('the moved value is shown', (await w.locator('.sl[data-k="Contrast2012"] output').textContent()) === '+40');
+  await w.locator('.stitem[data-sid="b-film"]').click(); await w.waitForTimeout(300);
+  ok('picking another style first warns that the changes are not saved', await w.locator('.stitem.on[data-sid^="u-"]').count() === 1);
+  await w.locator('#stPName').fill('Test Preset');
+  await w.locator('#stSaveNew').click(); await w.waitForTimeout(600);
+  const ps = await w.evaluate(() => (window.__cull.S.settings.styles || []).find(s => s.name === 'Test Preset'));
+  ok('saved as a preset of your own', !!ps && ps.crs.Contrast2012 === '+40' && ps.crs.Highlights2012 === '-58' && ps.evAdj === 0.5 && ps.crs.IncrementalTemperature === '+20' && ps.adjWb && ps.crs.GrainAmount === '15' && ps.crs.GrainSize === '25');
+  ok('the preset is listed and chosen', await w.locator('.stitem.on b').textContent() === 'Test Preset');
+  await slide('Shadows2012', 10); await w.waitForTimeout(200);
+  ok('Update button shown for a changed preset of yours', await w.locator('#stUpd').isVisible());
+  await w.locator('#stUpd').click(); await w.waitForTimeout(600);
+  const ps2 = await w.evaluate(() => (window.__cull.S.settings.styles || []).filter(s => s.name === 'Test Preset'));
+  ok('Update changes the preset in place', ps2.length === 1 && ps2[0].crs.Shadows2012 === '+10' && ps2[0].id === ps.id);
+  // the preset's settings as written for a JPEG and a RAW photo
+  const dv = await w.evaluate(async id => { const D = await import('./js/develop.mjs'); const st = window.__cull.S.settings.styles.find(s => s.id === id); return { jpg: D.settingsFor(st, { ev: D.totalEv(st, 0.3), raw: false }).crs, raw: D.settingsFor(st, { ev: D.totalEv(st, 0.3), raw: true }).crs }; }, ps.id);
+  ok(`exposure = photo brightness + the preset's change (${dv.jpg.Exposure2012})`, dv.jpg.Exposure2012 === '+0.80');
+  ok('warmth goes to JPEG photos, not RAW (Lightroom keeps RAW white balance as shot)', dv.jpg.IncrementalTemperature === '+20' && !dv.raw.IncrementalTemperature && !dv.jpg.Temperature);
+  await w.screenshot({ path: shots + '/styles-sliders.png' });
+  await w.locator('#stClose').click();
   // survives a restart
   await w.evaluate(() => window.__cull.save(true));
   await app.close();
   const app2 = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, CSP_USER_DATA: ud, CSP_DEFAULT_UI: 'pro' } });
   const w2 = await app2.firstWindow(); for (let i = 0; i < 40 && !(await w2.evaluate(() => !!(window.__cull && window.__cull.S.project))); i++) await w2.waitForTimeout(500);
   await w2.waitForTimeout(1000);
-  ok('styles are kept after a restart', await w2.evaluate(() => window.__cull.S.items.filter(it => it.style).length) === applied.length && await w2.evaluate(() => (window.__cull.S.settings.styles || []).length) === 1);
+  ok('styles are kept after a restart', await w2.evaluate(() => window.__cull.S.items.filter(it => it.style).length) === applied.length && await w2.evaluate(() => (window.__cull.S.settings.styles || []).length) === 2);
   ok('no page errors ' + JSON.stringify(errs), !errs.length);
   await app2.close();
 })().catch(e => { console.error(e); process.exit(1); });

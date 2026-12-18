@@ -140,7 +140,11 @@ export function sign(v) { const r = Math.round(v * 100) / 100; return (r > 0 ? '
 // style: {crs, el, name, evBias}; opts: {ev (stops, or null to keep the style's), wb (keep the style's white balance), raw}
 export function settingsFor(style, opts = {}) {
   const crs = { ...style.crs }, el = { ...style.el };
-  if (!opts.wb) for (const k of WB_KEYS) delete crs[k];
+  // Warmth and Tint set with the sliders are Lightroom's relative white balance, which it uses for JPEG
+  // and TIFF photos only: a RAW photo keeps the camera's white balance.
+  const own = k => style.adjWb && /^Incremental/.test(k) && !opts.raw;
+  if (!opts.wb) for (const k of WB_KEYS) if (!own(k)) delete crs[k];
+  if (opts.wb && style.adjWb && opts.raw) { delete crs.IncrementalTemperature; delete crs.IncrementalTint; }
   if (opts.ev != null) { crs.Exposure2012 = sign(opts.ev); delete crs.Exposure; }
   if (!opts.raw) { delete crs.CameraProfile; delete crs.CameraProfileDigest; for (const k of ['WhiteBalance', 'Temperature', 'Tint']) delete crs[k]; }
   if (!crs.ProcessVersion) crs.ProcessVersion = '11.0';
@@ -151,6 +155,41 @@ export function settingsFor(style, opts = {}) {
   if (el.ToneCurvePV2012 && !crs.ToneCurveName2012) crs.ToneCurveName2012 = 'Custom';
   crs.HasSettings = 'True';
   return { crs, el, name: style.name };
+}
+
+// The exposure written for a photo: the per-photo brightness (or the style's own exposure when that is
+// off) plus the Exposure slider of a preset made in the app. null keeps the style's exposure as it is.
+export function totalEv(style, autoPart) {
+  const adj = (style && style.evAdj) || 0, r = v => Math.round(Math.max(-5, Math.min(5, v)) * 100) / 100;
+  if (autoPart != null) return r(autoPart + adj);
+  if (adj) return r(num(style.crs, 'Exposure2012', num(style.crs, 'Exposure', 0)) + adj);
+  return null;
+}
+
+// ---------- sliders (Lightroom's Basic, Presence and Effects controls) ----------
+// k: the Lightroom setting ('ev' is the app's exposure change, added to each photo's brightness)
+export const SLIDERS = [
+  ['Light', [['ev', 'Exposure', -3, 3, 0.05], ['Contrast2012', 'Contrast'], ['Highlights2012', 'Highlights'], ['Shadows2012', 'Shadows'], ['Whites2012', 'Whites'], ['Blacks2012', 'Blacks']]],
+  ['Colour', [['IncrementalTemperature', 'Warmth'], ['IncrementalTint', 'Tint'], ['Vibrance', 'Vibrance'], ['Saturation', 'Saturation']]],
+  ['Presence', [['Texture', 'Texture'], ['Clarity2012', 'Clarity'], ['Dehaze', 'Dehaze']]],
+  ['Effects', [['PostCropVignetteAmount', 'Vignette'], ['GrainAmount', 'Grain', 0, 100]]]
+].map(([g, l]) => [g, l.map(([k, label, min = -100, max = 100, step = 1]) => ({ k, label, min, max, step }))]);
+export function sliderValue(style, k) {
+  if (!style) return 0;
+  if (k === 'ev') return style.evAdj || 0;
+  return num(style.crs, k, k === 'Clarity2012' ? num(style.crs, 'Clarity', 0) : 0);
+}
+// Change one slider on a working copy {crs, el, evAdj, adjWb} (changed in place).
+export function setSlider(work, k, v) {
+  v = Number(v) || 0;
+  if (k === 'ev') { work.evAdj = Math.round(v * 100) / 100; return work; }
+  const c = work.crs;
+  if (v === 0) delete c[k]; else c[k] = UNSIGNED.test(k) ? String(Math.round(v)) : sign(Math.round(v));
+  if (k === 'Clarity2012') delete c.Clarity;
+  if (k === 'PostCropVignetteAmount' && v) { c.PostCropVignetteMidpoint ??= '50'; c.PostCropVignetteFeather ??= '50'; c.PostCropVignetteRoundness ??= '0'; c.PostCropVignetteStyle ??= '1'; }
+  if (k === 'GrainAmount' && v) { c.GrainSize ??= '25'; c.GrainFrequency ??= '50'; }
+  if (/^Incremental/.test(k)) work.adjWb = !!(num(c, 'IncrementalTemperature') || num(c, 'IncrementalTint'));
+  return work;
 }
 
 // ---------- approximate preview renderer ----------
