@@ -35,6 +35,7 @@ function starHtml(n) { let s = ''; for (let i = 1; i <= 5; i++) s += `<i class="
 function tagsHtml(it) {
   const t = [];
   if (it.err) t.push(`<span class="t-err">${it.missing ? 'Missing' : 'Unreadable'}</span>`);
+  if (it.style) t.push('<span class="t-style" title="A style is applied (it goes to Lightroom with the photo)">Style</span>');
   if (it.issues) {
     if (it.issues.blurry || it.issues.motion) t.push(`<span class="t-blur">${it.issues.motion && !it.issues.blurry ? 'Motion?' : 'Blurry'}</span>`);
     if (it.issues.closed) t.push('<span class="t-eye">Eyes closed</span>');
@@ -306,6 +307,7 @@ function renderProjectPanel() {
   <h4>Analysis</h4>
   <div class="ana">${row('Faces Detected', st.faces)}${row('Closed Eyes', st.closed)}${row('Blurred Photos', st.blurry)}${row('Duplicates (Groups)', st.groups)}${row('Similar Shots (Bursts)', st.bursts)}${row('Exposure Problems', st.exposure)}</div>
   ${optsHtml()}
+  <button class="btn wide" id="styleOpen">${icon('palette')}Edit with a Style</button>
   <button class="btn gold wide" id="expOpen">${icon('export')}Export Selected</button>
   <p class="note" style="margin-top:10px">Send to Lightroom Classic, copy to a folder or write rating files. Originals are never modified.</p>`;
   $('#modeBtn').onclick = () => { modesOpen = !modesOpen; renderProjectPanel(); };
@@ -314,6 +316,7 @@ function renderProjectPanel() {
   $('#target').onchange = e => { p.target = Math.max(0, parseInt(e.target.value, 10) || 0); markDirty(); rescore(); refresh(); };
   $('#profSel').onchange = e => { p.profileId = e.target.value; S.profileDraft = null; markDirty(); rescore(); refresh(); toast('Profile: ' + e.target.selectedOptions[0].textContent); };
   $('#expOpen').onclick = () => emit('exportWindow');
+  $('#styleOpen').onclick = () => emit('stylesWindow');
   el.querySelectorAll('[data-sens]').forEach(r => {
     r.oninput = () => { el.querySelector(`[data-sv="${r.dataset.sens}"]`).textContent = r.value; };
     r.onchange = () => { p.sens = { ...(p.sens || {}), [r.dataset.sens]: +r.value }; markDirty(); rescore(); refresh(); };

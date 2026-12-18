@@ -17,7 +17,7 @@ export function activeProfile() {
 }
 
 // ---------- persistence ----------
-const KEEP = ['id', 'name', 'files', 'primary', 'capture', 'meta', 'a', 'err', 'flag', 'flagSource', 'stars', 'label', 'tv', 'missing'];
+const KEEP = ['id', 'name', 'files', 'primary', 'capture', 'meta', 'a', 'err', 'flag', 'flagSource', 'stars', 'label', 'tv', 'missing', 'style'];
 let saveT = null, embT = null;
 export function markDirty(emb = false) {
   S.dirty = true; if (emb) S.embDirty = true;

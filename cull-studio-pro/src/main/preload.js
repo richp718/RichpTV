@@ -15,7 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   sysInfo: () => inv('sys:info'),
   license: () => inv('license:status'),
   feedback: { mail: (t, s, b) => inv('feedback:mail', t, s, b), gmail: (t, s, b) => inv('feedback:gmail', t, s, b), copy: t => inv('feedback:copy', t) },
-  exportXmp: (items, map) => inv('export:xmp', items, map),
+  exportXmp: (items, map, opts) => inv('export:xmp', items, map, opts),
+  style: { pick: () => inv('style:pick'), save: (dest, name, bytes, src, values) => inv('edit:save', dest, name, bytes, src, values) },
   exportCopy: (items, opts) => inv('export:copy', items, opts),
   exportCsv: (file, header, rows) => inv('export:csv', file, header, rows),
   video: {

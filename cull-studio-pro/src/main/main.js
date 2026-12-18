@@ -9,6 +9,19 @@ const exporter = require('./exporter');
 const license = require('./license');
 const updater = require('./updater');
 const lightroom = require('./lightroom');
+const xmp = require('./xmp');
+// Copy the original JPEG's EXIF (date, camera, lens) into a rendered JPEG; the pixels are already upright.
+function withExif(rendered, original) {
+  const seg = xmp.jpegSegments(original).find(s => s.marker === 0xe1 && original.slice(s.start + 4, s.start + 10).toString('latin1') === 'Exif\0\0');
+  if (!seg) return rendered;
+  const exif = Buffer.from(original.slice(seg.start, seg.end)), t = 10, le = exif.toString('latin1', t, t + 2) === 'II';
+  const u16 = o => (le ? exif.readUInt16LE(o) : exif.readUInt16BE(o)), u32 = o => (le ? exif.readUInt32LE(o) : exif.readUInt32BE(o));
+  const ifd = t + u32(t + 4), n = u16(ifd);
+  for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === 0x0112) { if (le) exif.writeUInt16LE(1, e + 8); else exif.writeUInt16BE(1, e + 8); } }
+  const segs = xmp.jpegSegments(rendered); let at = 2;
+  for (const s of segs) { if (s.marker === 0xe0) at = s.end; else break; }
+  return Buffer.concat([rendered.slice(0, at), exif, rendered.slice(at)]);
+}
 const video = require('./video');
 const { Readable } = require('stream');
 
@@ -174,7 +187,7 @@ function registerIpc() {
     const safe = String(opts.album || 'Album').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Album';
     const d = new Date(), pad = n => String(n).padStart(2, '0');
     const dest = path.join(lrBase(), `${safe} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`);
-    const r = await exporter.copyItems(items, { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: opts.xmpMap }, progress('export:progress'));
+    const r = await exporter.copyItems(items, { dest, keepStructure: false, writeXmp: true, includeSidecars: true, xmpMap: opts.xmpMap, replaceEdits: !!opts.replaceEdits }, progress('export:progress'));
     const exe = await lightroom.find(store.getSettings().lrPath);
     let opened = false, openError = null;
     if (exe && r.copied) { try { await lightroom.open(exe, dest); opened = true; } catch (err) { openError = err.message; } }
@@ -220,7 +233,29 @@ function registerIpc() {
     };
   });
   const progress = ch => (n, t) => win.webContents.send(ch, n, t);
-  ipcMain.handle('export:xmp', async (e, items, map) => exporter.writeSidecars(items, map, path.join(app.getPath('userData'), 'xmp-backups'), progress('export:progress')));
+  ipcMain.handle('export:xmp', async (e, items, map, opts) => exporter.writeSidecars(items, map, path.join(app.getPath('userData'), 'xmp-backups'), progress('export:progress'), opts || {}));
+  // Styles: read Lightroom .xmp files the person picks (sidecars or exported presets)
+  ipcMain.handle('style:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Load a style from Lightroom (.xmp)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Lightroom settings (.xmp)', extensions: ['xmp'] }] });
+    if (r.canceled) return [];
+    const out = [];
+    for (const f of r.filePaths.slice(0, 50)) {
+      try { const st = await fs.promises.stat(f); if (st.size > 4 * 1024 * 1024) { out.push({ file: f, error: 'File too large' }); continue; } out.push({ file: f, text: await fs.promises.readFile(f, 'utf8') }); } catch (err) { out.push({ file: f, error: err.message }); }
+    }
+    return out;
+  });
+  // A finished JPEG rendered with a style: a new file in the chosen folder (never over an existing file).
+  ipcMain.handle('edit:save', async (e, dest, name, bytes, src, values) => {
+    await fs.promises.mkdir(dest, { recursive: true });
+    let out = Buffer.from(bytes);
+    if (src && allowed(src) && xmp.isJpeg(src)) { try { out = withExif(out, await fs.promises.readFile(src)); } catch (err) { /* keep the image without camera details */ } }
+    const base = String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) || 'photo';
+    let target = path.join(dest, base + '.jpg');
+    for (let i = 1; fs.existsSync(target); i++) target = path.join(dest, `${base}_${i}.jpg`);
+    await fs.promises.writeFile(target, out, { flag: 'wx' });
+    if (values && (values.rating != null || values.label)) { try { await xmp.writeJpegXmp(target, { rating: values.rating, label: values.label, dev: null }); } catch (err) { /* rating is optional */ } }
+    return target;
+  });
   ipcMain.handle('export:copy', async (e, items, opts) => exporter.copyItems(items, opts, progress('export:progress')));
   ipcMain.handle('export:csv', async (e, file, header, rows) => exporter.writeCsv(file, header, rows));
   // Video Mode

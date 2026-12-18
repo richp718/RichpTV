@@ -44,7 +44,7 @@ export function renderSimpleBar() {
   el.innerHTML = `<div class="steps">
     <div class="step done"><i>${icon('check')}</i><div><b>Choose photos</b><span title="${esc(p.name)}">${esc(p.name)} · ${fmtN(sm.total)} photos</span></div><button class="btn" id="smNew">New album</button></div>
     <div class="step ${running ? 'on' : done ? 'done' : ''}"><i>${done ? icon('check') : '2'}</i><div><b>Cull automatically</b>${running ? '' : step2}</div>${running ? step2 : ''}</div>
-    <div class="step ${done ? 'on' : ''}"><i>3</i><div><b>Review &amp; export</b><span>Check the photos, then export</span></div><button class="btn gold" id="smExport" ${sm.selected ? '' : 'disabled'}>${icon('export')}Export ${fmtN(sm.selected)}</button></div></div>
+    <div class="step ${done ? 'on' : ''}"><i>3</i><div><b>Review &amp; export</b><span>Check the photos, then export</span></div><button class="btn" id="smStyle" ${sm.selected ? '' : 'disabled'} title="Edit the selected photos with a style">${icon('palette')}Style</button><button class="btn gold" id="smExport" ${sm.selected ? '' : 'disabled'}>${icon('export')}Export ${fmtN(sm.selected)}</button></div></div>
     <div class="srow">
       <div class="stabs">${tabs.map(([c, l, n]) => `<button data-scat="${c}" class="${S.cat === c ? 'on' : ''} ${c}">${l} <b>${fmtN(n)}</b></button>`).join('')}</div>
       <div class="skeep" title="How many photos are kept"><span>Keep</span>${KEEP.map(([k, l]) => `<button data-keep="${k}" class="${(p.preference || 'balanced') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -52,6 +52,7 @@ export function renderSimpleBar() {
   $('#smNew').onclick = newProject;
   const pb = $('#smPause'); if (pb) pb.onclick = () => (r.paused ? resumeRun() : pauseRun());
   $('#smExport').onclick = () => emit('exportWindow');
+  $('#smStyle').onclick = () => emit('stylesWindow');
   const st = $('#smStart'); if (st) st.onclick = () => startCull();
   el.querySelectorAll('[data-scat]').forEach(b => b.onclick = () => emit('cat', b.dataset.scat));
   el.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { p.preference = b.dataset.keep; markDirty(); rescore(); refresh(); });

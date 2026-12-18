@@ -1,4 +1,4 @@
-// Unit tests: XMP merge, RAW preview extraction, scoring and grouping rules.
+// Unit tests: XMP merge, RAW preview extraction, scoring and grouping rules, styles (develop settings).
 // Run: npm test   (needs the fixtures for the RAW tests: npm run fixtures)
 'use strict';
 const assert = require('assert');
@@ -168,6 +168,66 @@ async function t(name, fn) { try { await fn(); pass++; console.log('  ok  ', nam
     run(it, 'general');
     const s = eng.projectStats(it);
     assert.strictEqual(s.picks, 1); assert.strictEqual(it[1].flag, 1);
+  });
+
+  console.log('Styles');
+  const D = await import('../src/renderer/js/develop.mjs');
+  const LRX = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmp:Rating="4" crs:ProcessVersion="15.4" crs:WhiteBalance="Custom" crs:Temperature="5400" crs:Exposure2012="+0.65" crs:Highlights2012="-58" crs:Shadows2012="+41" crs:HasCrop="True" crs:CropTop="0.02" crs:LensProfileName="Adobe (Nikon)" crs:CameraProfile="Adobe Portrait" crs:HasSettings="True"><crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 14</rdf:li><rdf:li>255, 250</rdf:li></rdf:Seq></crs:ToneCurvePV2012><crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li><rdf:Description crs:LocalExposure2012="+0.5"/></rdf:li></rdf:Seq></crs:MaskGroupBasedCorrections></rdf:Description></rdf:RDF></x:xmpmeta>`;
+  await t('a Lightroom sidecar becomes a style without crop, masks, lens or rating', () => {
+    const st = D.parseStyleXmp(LRX, 'Wedding.xmp');
+    assert.strictEqual(st.name, 'Wedding'); assert.strictEqual(st.crs.Highlights2012, '-58'); assert(st.el.ToneCurvePV2012);
+    assert(!st.crs.CropTop && !st.crs.HasCrop && !st.crs.LensProfileName && !st.crs.Rating && !st.el.MaskGroupBasedCorrections);
+    assert(st.notes.local && st.notes.crop && st.notes.wb);
+  });
+  await t('a Lightroom preset .xmp is read with its name', () => {
+    const pr = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:PresetType="Normal" crs:UUID="AB" crs:SupportsAmount="True" crs:Contrast2012="+20" crs:HasSettings="True"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Golden Hour</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>`;
+    const st = D.parseStyleXmp(pr, 'x.xmp');
+    assert.strictEqual(st.name, 'Golden Hour'); assert.strictEqual(st.crs.Contrast2012, '+20'); assert(!st.crs.PresetType && !st.crs.UUID && !st.crs.SupportsAmount);
+  });
+  await t('settings per photo: own brightness, camera white balance, JPEG without camera profile', () => {
+    const st = D.parseStyleXmp(LRX, 'W.xmp');
+    const r = D.settingsFor(st, { ev: 0.3, raw: true }), j = D.settingsFor(st, { ev: -0.2, raw: false, wb: true });
+    assert.strictEqual(r.crs.Exposure2012, '+0.30'); assert(!r.crs.Temperature && !r.crs.WhiteBalance); assert.strictEqual(r.crs.CameraProfile, 'Adobe Portrait');
+    assert.strictEqual(j.crs.Exposure2012, '-0.20'); assert(!j.crs.Temperature && !j.crs.CameraProfile); assert.strictEqual(r.crs.HasSettings, 'True');
+  });
+  await t('auto brightness leaves good and night photos alone, fixes dark ones', () => {
+    assert.strictEqual(D.autoEv({ p50: 120, p95: 220 }), 0);
+    assert.strictEqual(D.autoEv({ p50: 40, p95: 230, clipHi: 0.03 }), 0);
+    assert(D.autoEv({ p50: 40, p95: 90 }) >= 1); assert(D.autoEv({ p50: 220, p95: 252 }) >= -0.75);
+  });
+  await t('a neutral style leaves the picture unchanged; built-in styles change it', () => {
+    const w = 40, h = 30, px = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < px.length; i++) px[i] = (i * 37 + 11) % 256;
+    const a = px.slice(); D.render(a, w, h, {}, {}); let mx = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) mx = Math.max(mx, Math.abs(a[i] - px[i]));
+    assert(mx <= 1, 'max diff ' + mx);
+    for (const b of D.BUILTIN) { const c = px.slice(); D.render(c, w, h, b.crs, b.el); let d = 0; for (let i = 0; i < c.length; i++) d += Math.abs(c[i] - px[i]); assert(d / c.length > 1, b.name); }
+  });
+  await t('style into a new sidecar; your Lightroom edits kept unless replacing is asked for', async () => {
+    const f = path.join(tmp, 'S1.NEF'), g = path.join(tmp, 'S2.NEF'); fs.writeFileSync(f, 'raw'); fs.writeFileSync(g, 'raw');
+    const dev = D.settingsFor(D.BUILTIN[1], { ev: 0.4, raw: true });
+    let r = await xmp.writeSidecar(f, { rating: 3, label: null, dev });
+    let x = fs.readFileSync(path.join(tmp, 'S1.xmp'), 'utf8');
+    assert(r.styled && /csp:Style="Warm Wedding"/.test(x) && /crs:Exposure2012="\+0.40"/.test(x) && /xmp:Rating="3"/.test(x));
+    fs.writeFileSync(path.join(tmp, 'S2.xmp'), LRX);
+    r = await xmp.writeSidecar(g, { rating: 5, label: null, dev }, path.join(tmp, 'bk'));
+    x = fs.readFileSync(path.join(tmp, 'S2.xmp'), 'utf8');
+    assert(r.keptEdits && /crs:Highlights2012="-58"/.test(x) && /xmp:Rating="5"/.test(x));
+    r = await xmp.writeSidecar(g, { rating: 5, label: null, dev }, path.join(tmp, 'bk'), { replaceEdits: true });
+    x = fs.readFileSync(path.join(tmp, 'S2.xmp'), 'utf8');
+    assert(r.styled && !/-58/.test(x) && !/MaskGroup/.test(x) && /xmlns:tiff=/.test(x) && (x.match(/xmlns:crs=/g) || []).length === 1);
+    assert.strictEqual(fs.readFileSync(g, 'utf8'), 'raw');
+  });
+  await t('JPEG copy: style inside the file, image data untouched, one XMP block', async () => {
+    const src = process.env.FIXTURES && fs.existsSync(process.env.FIXTURES) ? require('child_process').execSync(`find "${process.env.FIXTURES}" -iname "*.jpg" | head -1`).toString().trim() : '';
+    if (!src) throw new Error('set FIXTURES=<fixtures dir> (npm run fixtures)');
+    const c = path.join(tmp, 'copy.jpg'); fs.copyFileSync(src, c); const before = fs.readFileSync(c);
+    const dev = D.settingsFor(D.BUILTIN[2], { ev: 0.2, raw: false });
+    await xmp.writeJpegXmp(c, { rating: 4, label: 'Green', dev });
+    await xmp.writeJpegXmp(c, { rating: 2, label: null, dev });
+    const b = fs.readFileSync(c), p = xmp.readJpegXmp(b);
+    assert(p && /csp:Style="Bright &amp; Airy"/.test(p.xml) && /xmp:Rating="2"/.test(p.xml));
+    assert.strictEqual(D.parseStyleXmp(p.xml).crs.Highlights2012, '-45');
+    assert(b.slice(b.length - 4000).equals(before.slice(before.length - 4000)));
+    assert.strictEqual(b.toString('latin1').split('http://ns.adobe.com/xap/1.0/\0').length, 2);
   });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -776,3 +776,41 @@ html.video #tabs [data-page=profiles], html.video #tProg { display: none !import
 .vst.vready span { margin-left: 8px; }
 .status .big.sready { flex: 1 1 0; min-width: 0; }
 .vst.vready { flex: none; }
+.tags .t-style { color: #a5b4fc; }
+/* Styles window */
+#mbox:has(.stw) { width: min(1240px, 96vw); max-width: none; }
+.stw { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; margin: 12px 0 6px; }
+.stlist { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; padding-right: 4px; }
+.stlist h5 { margin: 8px 0 2px; font-size: 12.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.stitem { position: relative; text-align: left; border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 9px 30px 9px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
+.stitem b { font-size: 14.5px; }
+.stitem small { color: var(--dim); font-size: 12.5px; line-height: 1.35; }
+.stitem.on { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel2)); }
+.stitem.none { margin-top: 6px; }
+.strm { position: absolute; right: 8px; top: 8px; color: var(--dim); font-size: 13px; padding: 2px 4px; border-radius: 6px; }
+.strm:hover { color: var(--rej); background: #ffffff10; }
+.stmain { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ba { position: relative; width: 100%; max-height: 52vh; aspect-ratio: 3 / 2; background: #0b0b0e; border-radius: 10px; overflow: hidden; cursor: ew-resize; touch-action: none; user-select: none; margin: 0 auto; }
+.ba canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.bah { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; transform: translateX(-1px); box-shadow: 0 0 6px #0008; pointer-events: none; }
+.bah i { position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px #0009; }
+.bah i::before { content: "‹ ›"; position: absolute; inset: 0; display: grid; place-items: center; color: #222; font-size: 15px; font-weight: 700; font-style: normal; }
+.bal { position: absolute; top: 10px; padding: 3px 9px; border-radius: 6px; background: #000a; color: #fff; font-size: 12.5px; pointer-events: none; }
+.bal.l { left: 10px; } .bal.r { right: 10px; }
+.bawait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+.bawait[hidden] { display: none; }
+.stnav { display: flex; align-items: center; gap: 10px; justify-content: center; }
+.stnav .btn { height: 34px; min-width: 40px; padding: 0 10px; font-size: 18px; }
+.stnav span { color: var(--dim); font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stopts { display: flex; flex-direction: column; gap: 6px; }
+.stopts .chk { display: flex; gap: 8px; align-items: center; font-size: 14.5px; }
+.stopts .chk[hidden] { display: none; }
+.stopts small { color: var(--dim); }
+.stopts .note { margin: 2px 0 0; }
+.btn.wide { width: 100%; justify-content: center; }
+.stlist { overflow-x: hidden; max-height: 54vh; }
+.stlist .btn { height: 40px; font-size: 14px; white-space: normal; flex: none; }
+.ba { max-height: 44vh; }
+#mbox:has(.stw) { padding: 20px 24px; }
+#mbox:has(.stw) .acts { margin-top: 10px; }
+.stw + .field { padding: 8px 0; }

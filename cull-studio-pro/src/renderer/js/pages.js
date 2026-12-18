@@ -6,6 +6,7 @@ import { save, rescore, refresh, markDirty, activeProfile, logActivity } from '.
 import { newProject, openProject, renameProject, deleteProject, startWorkers } from './project.js';
 import { BUILTIN_PROFILES, WEIGHT_KEYS, allProfiles, getProfile } from './profiles.mjs';
 import { DEFAULT_KEYS, keyLabel, comboOf, CTRL } from './keys.js';
+import { devFor, openStylesWindow, styleById } from './styles.js';
 
 const api = window.api;
 
@@ -201,7 +202,8 @@ export function renderHelp() {
     <tr><td>Composition</td><td>Basic rule: main subject near a third or the centre, faces not cut by the frame edge.</td></tr>
     <tr><td>Score and recommendation</td><td>A weighted sum of the signals above using the active profile, then group rules and your selection preference. Confidence shows how clear-cut a call is; it is not a calibrated probability.</td></tr></table></div>
   <div class="card2"><h3>Files and Lightroom</h3><p>RAW files are previewed and analysed from the JPEG the camera embedded in them (shown as "embedded preview" in the photo panel). When a RAW has a matching camera JPEG, the pair is treated as one photo. TIFFs are decoded fully.</p>
-    <p>Export to Lightroom writes an XMP sidecar (DSC_0001.xmp) beside each RAW with the star rating and a colour label. An existing sidecar is merged: only Rating and Label change, and a backup copy is kept in the app's data folder. In Lightroom Classic, select the photos and choose Metadata › Read Metadata from Files, or import the folder fresh. Lightroom reads sidecars for RAW files only; for JPEG-only photos the sidecar is still written (Bridge, Capture One and others read it).</p>
+    <p>Export to Lightroom writes an XMP sidecar (DSC_0001.xmp) beside each RAW with the star rating and a colour label. An existing sidecar is merged: only Rating and Label change, and a backup copy is kept in the app's data folder. In Lightroom Classic, select the photos and choose Metadata › Read Metadata from Files, or import the folder fresh. Lightroom reads sidecars for RAW files only: for JPEGs, Send to Lightroom and Copy write the rating, label and style inside the JPEG copies instead (the original JPEG is never changed).</p>
+    <p><b>Styles.</b> A style is a set of Lightroom Classic develop settings: one of the built-in styles, or your own, loaded from a Lightroom .xmp (an edited photo's sidecar, saved with Ctrl+S / ⌘S, or an exported preset). The crop, masks, spot removal and lens corrections belong to one photo and are not copied. With "Set the brightness for each photo", the exposure is set from each photo's measured brightness; white balance stays as the camera set it unless you choose the style's. Applied styles go to Lightroom with Send to Lightroom, Copy, or Write sidecars (RAW), and Lightroom shows them exactly; photos you already edited in Lightroom keep your edits. The before/after and the JPEGs this app saves are a close approximation, not Lightroom's exact processing; JPEGs made from RAW files use the preview picture inside the RAW.</p>
     <p>Originals are only ever read. Copy exports never overwrite: a clash gets a numbered name.</p></div>
   <div class="card2"><h3>System</h3><table class="t">
     <tr><td>Processor</td><td>${esc(S.sys.cpuModel || '')} (${S.sys.cpus} threads), ${S.sys.memGB} GB memory</td></tr>
@@ -222,7 +224,7 @@ const SCOPES = {
   selection: [`Photos I highlighted (${CTRL}-click)`, it => S.sel.size ? S.sel.has(it.id) : false]
 };
 // The AI's recommendation counts as the decision until the photographer sets one (same as the export window).
-const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: effFlag(it), stars: it.stars, label: it.label });
+const wire = it => ({ files: it.files.map(f => ({ path: f.path, root: f.root })), flag: effFlag(it), stars: it.stars, label: it.label, dev: devFor(it) });
 function scopeOpts(sel) { return Object.entries(SCOPES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v[0]} (${fmtN(S.items.filter(v[1]).length)})</option>`).join(''); }
 const LBL = ['red', 'yellow', 'green', 'blue', 'purple'];
 export function renderExport() {
@@ -300,11 +302,10 @@ on('xmp', scope => runXmp(scope));
 // "Selected" means what you picked, plus the AI's keeps you have not overruled; Maybe is optional.
 const effFlag = it => it.flag || (it.rec === 'keep' && !it.maybe ? 1 : it.rec === 'reject' && !it.maybe ? -1 : 0);
 const RAW_RE = /\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|dng|rw2|orf|pef|srw|3fr|iiq|erf)$/i;
-export function openExportWindow() {
-  if (!S.project) return toast('Open a project first');
-  // Which photos: every choice is right here (no trip to "More export options"). Selected is the default.
+// Which photos: shared by the Export and Styles windows. [label, test, word used in titles]
+export function photoChoices() {
   const isMaybe = it => it.flag === 0 && it.maybe;
-  const WHICH = {
+  return {
     sel: ['Selected photos', it => effFlag(it) === 1, 'selected'],
     maybe: ['Selected + Maybe photos', it => effFlag(it) === 1 || isMaybe(it), 'selected + maybe'],
     maybeOnly: ['Maybe photos only', isMaybe, 'maybe'],
@@ -314,6 +315,12 @@ export function openExportWindow() {
     all: ['All photos', () => true, ''],
     hl: [`Photos I highlighted (${CTRL}-click)`, it => S.sel.has(it.id), 'highlighted']
   };
+}
+export function openExportWindow() {
+  if (!S.project) return toast('Open a project first');
+  // Which photos: every choice is right here (no trip to "More export options"). Selected is the default.
+  const isMaybe = it => it.flag === 0 && it.maybe;
+  const WHICH = photoChoices();
   const which = () => ($('#eWhich') && $('#eWhich').value) || 'sel';
   const sel = () => S.items.filter(WHICH[which()][1]);
   // Copies keep each photo's own decision, except that Selected / Maybe choices are exported as picks.
@@ -325,7 +332,8 @@ export function openExportWindow() {
     <div class="field ewhich"><span>Photos to export</span><div class="in"><div class="dd"><select id="eWhich">${opts}</select></div></div></div>
     <div class="field ewhich"><span>Labels written</span><div class="in elabels"><span>Selected</span><div class="dd"><select id="ePick"><option value="">No label</option>${LBL.map(l => `<option ${(S.settings.xmp.pickLabel || '') === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <span>Not selected</span><div class="eline"><div class="dd"><select id="eRej"><option value="label" ${S.settings.xmp.rejectMode === 'label' ? 'selected' : ''}>Colour label</option><option value="rating" ${S.settings.xmp.rejectMode === 'rating' ? 'selected' : ''}>Reject (−1)</option><option value="none" ${S.settings.xmp.rejectMode === 'none' ? 'selected' : ''}>Nothing</option></select></div><div class="dd"><select id="eRejL">${LBL.map(l => `<option ${S.settings.xmp.rejectLabel === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div></div>
-    <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies these photos (RAW and JPEG together, with their star ratings and colour labels) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
+    <div class="xopt"><div><b>Style</b><span id="eStyle"></span></div><button class="btn" id="eStyleBtn">${icon('palette')}Choose style…</button></div>
+    <div class="xopt lr"><div><b>Send to Lightroom Classic</b><span>Copies these photos (RAW and JPEG together, with their star ratings, colour labels and style) into a new folder, then opens Lightroom Classic's Import window on it: just click Import there. <em id="eLrWhere"></em></span></div><button class="btn gold" id="eSend">Send to Lightroom</button></div>
     <div class="xopt"><div><b>Copy to a folder</b><span>Copies these photos (RAW and JPEG together) into a folder you choose, with ratings and labels written alongside.</span><label class="chk"><input type="checkbox" id="eTree"> Keep the folder structure</label></div><button class="btn" id="eCopy">Choose folder…</button></div>
     <div class="xopt"><div><b>Photos already in Lightroom</b><span>Writes ratings and colour labels (as set above) into .xmp sidecars beside your RAW files. Then in Lightroom: select the folder's photos › Metadata › Read Metadata from Files, and filter by label.</span></div><button class="btn" id="eLr">Write sidecars</button></div>
     <div class="xopt"><div><b>Spreadsheet</b><span>A CSV list of these photos with their decision, score and reasons.</span></div><button class="btn" id="eCsv">Save CSV…</button></div>
@@ -337,8 +345,13 @@ export function openExportWindow() {
     b.querySelector('#eRejL').disabled = b.querySelector('#eRej').value !== 'label';
     const ws = b.querySelector('#eWhich');
     if (ws.selectedOptions[0] && ws.selectedOptions[0].disabled) { const f = [...ws.options].find(o => !o.disabled); if (f) ws.value = f.value; }
-    title();
-    ws.onchange = title;
+    const styleLine = () => {
+      const l = sel(), n = l.filter(it => it.style && styleById(it.style.id)).length, names = [...new Set(l.filter(it => it.style && styleById(it.style.id)).map(it => styleById(it.style.id).name))];
+      b.querySelector('#eStyle').textContent = n ? `${fmtN(n)} of these photos have a style (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}); it goes to Lightroom with them.` : 'No style on these photos. Pick one to edit them automatically, with a before/after preview.';
+    };
+    title(); styleLine();
+    ws.onchange = () => { title(); styleLine(); };
+    b.querySelector('#eStyleBtn').onclick = () => { const w = which(); close(); openStylesWindow(w); };
     const out = b.querySelector('#eOut');
     const progress = () => { out.innerHTML = '<div class="prog"><i></i></div>'; api.onExportProgress((n, t) => { const i = out.querySelector('i'); if (i) i.style.width = Math.round(n / t * 100) + '%'; }); };
     b.querySelector('#eClose').onclick = close;
@@ -360,7 +373,7 @@ export function openExportWindow() {
       progress();
       const r = await api.exportXmp(list.map(it => ({ ...wire(it), flag: isMaybe(it) && asPick() ? 1 : effFlag(it) })), S.settings.xmp);
       logActivity('lr', 'Exported to Lightroom', `${fmtN(r.written + r.skipped)} photos rated · ${S.project.name}`);
-      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (${CTRL}+A), then Metadata › Read Metadata from Files.</p>`;
+      out.innerHTML = `<p class="${r.errors.length ? 'bad-t' : 'ok-t'}">${fmtN(r.written)} sidecars written (${fmtN(r.merged)} merged into existing ones, your Lightroom edits kept), ${fmtN(r.skipped)} already up to date${r.errors.length ? `, ${r.errors.length} failed` : ''}.</p>${r.styled ? `<p class="note">The style went into ${fmtN(r.styled)} RAW photo${r.styled === 1 ? '' : 's'}.</p>` : ''}${r.keptEdits ? `<p class="note">${fmtN(r.keptEdits)} photo${r.keptEdits === 1 ? ' was' : 's were'} already edited in Lightroom: your edits were kept and the style was not added.</p>` : ''}${r.needCopy ? `<p class="note">${fmtN(r.needCopy)} JPEG/TIFF photo${r.needCopy === 1 ? '' : 's'} with a style: Lightroom reads a JPEG's settings from inside the file, and originals are never changed, so use Send to Lightroom or Copy to a folder for ${r.needCopy === 1 ? 'it' : 'them'}.</p>` : ''}${raws < list.length ? `<p class="note">${fmtN(list.length - raws)} photos are JPEG/TIFF only; Lightroom does not read sidecars for those, so use "Copy to a folder" for them.</p>` : ''}<p class="note">In Lightroom Classic: open the folder, select all photos (${CTRL}+A), then Metadata › Read Metadata from Files.</p>`;
     };
     const where = b.querySelector('#eLrWhere');
     const showWhere = async () => {
@@ -379,7 +392,7 @@ export function openExportWindow() {
       const r = await api.lr.send(list.map(it => ({ ...wire(it), flag: flagOf(it) })), { album: S.project.name, xmpMap: S.settings.xmp });
       logActivity('lr', 'Sent to Lightroom Classic', `${fmtN(r.copied)} photos · ${S.project.name}`);
       out.innerHTML = `<p class="${r.errors.length || !r.opened ? 'bad-t' : 'ok-t'}">${fmtN(r.copied)} photo${r.copied === 1 ? '' : 's'} copied${r.errors.length ? `, ${r.errors.length} failed: ${esc(r.errors[0].error)}` : ''}.${r.opened ? ' Lightroom Classic is opening: in its Import window, check the photos and click <b>Import</b>.' : r.copied ? ` Lightroom could not be started${r.openError ? ' (' + esc(r.openError) + ')' : ''}: in Lightroom, use File › Import and choose this folder.` : ''}</p>
-        <p class="note">Tip: in Lightroom's Import window, "Add" keeps the photos in this folder. Ratings and labels come in with them.</p><button class="btn" id="eShow">Open the folder</button>`;
+        <p class="note">Tip: in Lightroom's Import window, "Add" keeps the photos in this folder. Ratings, labels${r.styled ? ' and the style' : ''} come in with them${r.styled ? ' (if an import preset in Lightroom applies develop settings, set it to None)' : ''}.</p>${r.keptEdits ? `<p class="note">${fmtN(r.keptEdits)} photo${r.keptEdits === 1 ? ' was' : 's were'} already edited in Lightroom: your edits were kept.</p>` : ''}<button class="btn" id="eShow">Open the folder</button>`;
       out.querySelector('#eShow').onclick = () => api.shell.open(r.dest);
     };
     b.querySelector('#eCsv').onclick = async () => {

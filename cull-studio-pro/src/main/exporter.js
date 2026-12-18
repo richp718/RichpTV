@@ -11,9 +11,10 @@ async function uniqueTarget(p) {
 }
 
 // items: [{files:[{path, root}], flag, stars, label, ...}]
-// opts: {dest, keepStructure, writeXmp, xmpMap, includeSidecars}
+// opts: {dest, keepStructure, writeXmp, xmpMap, includeSidecars, replaceEdits}
+// Ratings, labels and a style go into the copies: a sidecar next to a RAW copy, the XMP inside a JPEG copy.
 async function copyItems(items, opts, progress) {
-  const done = [], errors = [];
+  const done = [], errors = [], st = { styled: 0, keptEdits: 0 };
   let n = 0;
   const total = items.reduce((a, i) => a + i.files.length, 0);
   for (const it of items) {
@@ -38,25 +39,34 @@ async function copyItems(items, opts, progress) {
           const st = xmp.sidecarPath(target);
           if (!fs.existsSync(st)) await fs.promises.copyFile(side, st);
         }
-        if (opts.writeXmp && (f === it.files[0])) await xmp.writeSidecar(target, xmp.valuesFor(it, opts.xmpMap), null);
+        if (opts.writeXmp && (f === it.files[0])) {
+          const vals = xmp.valuesFor(it, opts.xmpMap);
+          const r = xmp.isJpeg(target) ? await xmp.writeJpegXmp(target, vals, opts) : await xmp.writeSidecar(target, vals, null, opts);
+          if (r.styled) st.styled++; if (r.keptEdits) st.keptEdits++;
+        }
       } catch (e) { errors.push({ file: f.path, error: e.message }); }
       progress && progress(++n, total);
     }
   }
-  return { copied: done.length, errors };
+  return { copied: done.length, errors, ...st };
 }
 
-async function writeSidecars(items, xmpMap, backupDir, progress) {
-  let written = 0, merged = 0, skipped = 0, n = 0;
+// Sidecars next to the originals. A style can only go into RAW files this way: Lightroom reads a
+// JPEG's settings from inside the JPEG, and originals are never changed (needCopy counts those).
+async function writeSidecars(items, xmpMap, backupDir, progress, opts = {}) {
+  let written = 0, merged = 0, skipped = 0, n = 0, styled = 0, keptEdits = 0, needCopy = 0;
   const errors = [];
   for (const it of items) {
     try {
-      const r = await xmp.writeSidecar(it.files[0].path, xmp.valuesFor(it, xmpMap), backupDir);
+      const vals = xmp.valuesFor(it, xmpMap);
+      if (vals.dev && !/\.(nef|nrw|cr2|cr3|arw|srf|sr2|raf|rw2|orf|pef|srw|3fr|iiq|erf)$/i.test(it.files[0].path)) { vals.dev = null; needCopy++; }
+      const r = await xmp.writeSidecar(it.files[0].path, vals, backupDir, opts);
+      if (r.styled) styled++; if (r.keptEdits) keptEdits++;
       if (r.changed) { written++; if (r.merged) merged++; } else skipped++;
     } catch (e) { errors.push({ file: it.files[0].path, error: e.message }); }
     progress && progress(++n, items.length);
   }
-  return { written, merged, skipped, errors };
+  return { written, merged, skipped, errors, styled, keptEdits, needCopy };
 }
 
 function csvCell(v) {
