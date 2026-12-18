@@ -50,7 +50,7 @@ jobs:
         run: |
           curl -fsSL --retry 4 -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip
           sha256sum ff.zip
-          unzip -q ff.zip -d ff
+          python -m zipfile -e ff.zip ff
           rm -rf vendor/ffmpeg && mkdir -p vendor/ffmpeg
           cp ff/*/bin/ffmpeg.exe ff/*/bin/ffprobe.exe ff/*/bin/*.dll vendor/ffmpeg/
           cp ff/*/LICENSE.txt vendor/ffmpeg/LICENSE.txt
