@@ -54,6 +54,19 @@ const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) process
   ok('Undo puts every rating back in one step', v.slice(0, 4).every(x => x.stars === 4) && v.slice(4).every(x => x.stars === 0));
   await w.locator('#sbNone').click(); await w.waitForTimeout(200);
   ok('Done clears the selection', (await sel()).length === 0);
+  // the Select all button in the toolbar (includes photos inside closed stacks), then Unselect all
+  const total = await w.evaluate(() => window.__cull.S.items.filter(it => !it.missing).length);
+  ok('a Select all button is in the toolbar', await w.locator('#selAllBtn').isVisible() && /Select all/.test(await w.locator('#selAllBtn').textContent()));
+  await w.locator('#selAllBtn').click(); await w.waitForTimeout(300);
+  ok('it selects every photo, also those inside stacks (' + (await w.locator('#selbar b').textContent()) + ')', new RegExp('^' + total + ' selected').test(await w.locator('#selbar b').textContent()));
+  ok('the button now says Unselect all', /Unselect all/.test(await w.locator('#selAllBtn').textContent()));
+  await w.locator('#selbar [data-bs="5"]').click(); await w.waitForTimeout(300);
+  ok('one press of 5 stars gives every photo 5 stars', await w.evaluate(() => window.__cull.S.items.filter(it => !it.missing).every(it => it.stars === 5)));
+  await w.locator('#selAllBtn').click(); await w.waitForTimeout(300);
+  ok('Unselect all goes back to one photo', (await sel()).length === 0 && /Select all/.test(await w.locator('#selAllBtn').textContent()) && await w.locator('#selbar').isHidden());
+  await card(1).locator('[data-star="5"]').click(); await w.waitForTimeout(300);
+  ok('then clicking a 5-star photo\'s 5th star clears just that one', (await view())[1].stars === 0 && (await view())[0].stars === 5);
+  await w.screenshot({ path: shots + '/selectall.png' });
   // shift-click a range, plain click goes back to one
   await card(0).locator('.nm').click(); await card(4).locator('.nm').click({ modifiers: ['Shift'] }); await w.waitForTimeout(200);
   ok('Shift-click selects a range (5)', (await sel()).length === 5);

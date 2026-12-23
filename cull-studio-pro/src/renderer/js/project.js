@@ -217,7 +217,7 @@ export async function openProject(id, scanNow) {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.embs = data.emb || {};
   S.project = p; p.lastOpened = Date.now();
-  S.undo = []; S.redo = []; S.sel.clear(); S.cur = 0; S.cat = 'all'; S.filter = 'all'; S.search = ''; S.chip = null;
+  S.undo = []; S.redo = []; S.sel.clear(); S.selAll = null; S.cur = 0; S.cat = 'all'; S.filter = 'all'; S.search = ''; S.chip = null;
   S.profileDraft = null;
   await api.setRoots(p.folders);
   S.settings = await api.settings.set({ lastProject: id });

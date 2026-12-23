@@ -1,6 +1,6 @@
 // Workspace rendering: status strip, sidebar, virtual grid / list, right panel.
 import { S, $, $$, esc, icon, fmtN, pct, fmtDur, fmtTime, fmtShutter, fmtBytes, thumbUrl, previewUrl, displayName, on, emit, toast } from './state.js';
-import { albumSummary, current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
+import { viewAll, albumSummary, current, computeView, refresh, setFlag, setStars, setLabel, activeProfile, catTest, markDirty, rescore, save, toggleNotFace } from './actions.js';
 import { sensOf, stacking } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
@@ -183,7 +183,7 @@ export function setCur(i, opts = {}) {
   if (!S.view.length) return;
   i = Math.max(0, Math.min(S.view.length - 1, i));
   const old = S.cur; S.cur = i;
-  if (!opts.keepSel) S.sel.clear();
+  if (!opts.keepSel) { S.sel.clear(); S.selAll = null; }
   const o = els.get(old); o && paintSel(o, old);
   const n = els.get(i); n && paintSel(n, i);
   for (const [k, el] of els) paintSel(el, k);
@@ -392,11 +392,13 @@ export function renderPhotoPanel() {
 // ---------- several photos selected ----------
 // Ctrl/⌘-click, Shift-click, the check mark on a card, or Ctrl/⌘+A. Stars, Pick/Reject and labels then
 // change every selected photo.
-const selList = () => [...S.sel].map(id => S.byId.get(id)).filter(Boolean);
+// After Select all, S.selAll holds every photo of the view, also those inside closed stacks.
+const selList = () => (S.selAll && S.sel.size > 1 ? S.selAll : [...S.sel].map(id => S.byId.get(id)).filter(Boolean));
 const allSame = (l, f) => (l.length && l.every(x => f(x) === f(l[0])) ? f(l[0]) : undefined);
 // keepCur: Ctrl-click keeps the current photo in the selection; the check mark selects only what is ticked
 function toggleSel(i, keepCur) {
   const it = S.view[i]; if (!it) return;
+  if (S.selAll) { S.selAll = null; }
   if (!S.sel.size && keepCur && current()) S.sel.add(current().id);
   S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id);
   setCur(i, { keepSel: true, scroll: false });
@@ -404,10 +406,13 @@ function toggleSel(i, keepCur) {
 export function selectAll() {
   if (S.page !== 'cull' || !S.view.length) return;
   for (const it of S.view) S.sel.add(it.id);
+  const all = viewAll();
+  S.selAll = all.length > S.view.length ? all : null;
+  if (S.sel.size < 2) { S.selAll = null; return toast('Only one photo in this view'); }
   setCur(S.cur, { keepSel: true, scroll: false });
-  toast(`${fmtN(S.sel.size)} photos selected: press a star, Pick or Reject to change them all (Esc to clear)`, 3500);
+  toast(`All ${fmtN(selList().length)} photos selected: press a star, Pick or Reject to change them all (Esc or Unselect all to stop)`, 3500);
 }
-export function clearSel() { S.sel.clear(); setCur(S.cur, { scroll: false }); }
+export function clearSel() { S.sel.clear(); S.selAll = null; setCur(S.cur, { scroll: false }); }
 function starsRow(l, attr) {
   const s = allSame(l, x => x.stars || 0);
   return [1, 2, 3, 4, 5].map(n => `<button ${attr}="${n}" class="${s != null && n <= s ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''} for all selected" aria-label="${n} stars">★</button>`).join('');
@@ -419,7 +424,7 @@ function renderMultiPanel(el) {
   <div class="flagrow"><button class="btn k ${f === 1 ? 'on' : ''}" data-f="1">${icon('check')}Pick all</button><button class="btn r ${f === -1 ? 'on' : ''}" data-f="-1">${icon('x')}Reject all</button><button class="btn" data-f="0">Clear</button></div>
   <div style="display:flex;justify-content:space-between;align-items:center"><div class="starsel">${starsRow(l, 'data-s')}</div>
   <div class="labels"><button class="none ${lb === null ? 'on' : ''}" data-l="" title="No label"></button>${Object.entries(LABEL_COL).map(([k, v]) => `<button data-l="${k}" class="${lb === k ? 'on' : ''}" style="background:${v}" title="${k}"></button>`).join('')}</div></div>
-  <div class="flagrow"><button class="btn" id="pSelAll">Select all ${fmtN(S.view.length)}</button><button class="btn" id="pSelNone">Clear selection</button></div></div>`;
+  <div class="flagrow"><button class="btn" id="pSelAll">Select all</button><button class="btn" id="pSelNone">Clear selection</button></div></div>`;
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { setFlag(+b.dataset.f, selList()); renderPhotoPanel(); });
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { setStars(+b.dataset.s, selList()); renderPhotoPanel(); });
   el.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { setLabel(b.dataset.l || null, selList()); renderPhotoPanel(); });
@@ -428,17 +433,20 @@ function renderMultiPanel(el) {
 // The bar over the grid while several photos are selected
 export function renderSelBar() {
   const bar = $('#selbar'); if (!bar) return;
+  if (S.sel.size < 2) S.selAll = null;
   const l = S.sel.size > 1 ? selList() : [];
+  const sa = $('#selAllBtn');
+  if (sa) { const on = l.length > 1 && l.length >= S.view.length; sa.classList.toggle('on', on); sa.querySelector('span').textContent = on ? 'Unselect all' : 'Select all'; }
   bar.hidden = !l.length || S.page !== 'cull';
   document.body.classList.toggle('selecting', S.sel.size > 0);
   if (bar.hidden) return;
   const f = allSame(l, x => x.flag || 0);
-  bar.innerHTML = `<b>${fmtN(l.length)} selected</b><span class="starsel">${starsRow(l, 'data-bs')}</span>
+  bar.innerHTML = `<b>${fmtN(l.length)} selected${S.selAll ? ' <small>(with the photos in stacks)</small>' : ''}</b><span class="starsel">${starsRow(l, 'data-bs')}</span>
     <button class="btn k ${f === 1 ? 'on' : ''}" data-bf="1">${icon('check')}Pick</button><button class="btn r ${f === -1 ? 'on' : ''}" data-bf="-1">${icon('x')}Reject</button>
-    <button class="btn" id="sbAll" ${l.length >= S.view.length ? 'disabled' : ''}>Select all ${fmtN(S.view.length)}</button><button class="btn" id="sbNone" title="Clear the selection (Esc)">${icon('x')}Done</button>`;
+    ${l.length >= S.view.length ? '' : `<button class="btn" id="sbAll">Select all</button>`}<button class="btn" id="sbNone" title="Clear the selection (Esc)">${icon('x')}Done</button>`;
   bar.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => setStars(+b.dataset.bs, selList()));
   bar.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => setFlag(+b.dataset.bf, selList()));
-  $('#sbAll').onclick = selectAll; $('#sbNone').onclick = clearSel;
+  const sb = $('#sbAll'); if (sb) sb.onclick = selectAll; $('#sbNone').onclick = clearSel;
 }
 
 // ---------- wiring ----------
@@ -471,9 +479,10 @@ export function initView() {
     const sb = e.target.closest('[data-stack]');
     if (sb) { const g = +sb.dataset.stack; S.openStacks.has(g) ? S.openStacks.delete(g) : S.openStacks.add(g); refresh(); setCur(S.view.findIndex(x => x.id === it.id), { scroll: false }); return; }
     if (e.ctrlKey || e.metaKey) toggleSel(i, true);
-    else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
+    else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); S.selAll = null; for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
     else setCur(i, { scroll: false });
   });
+  $('#selAllBtn').onclick = () => { const on = S.sel.size > 1 && selList().length >= S.view.length; on ? clearSel() : selectAll(); };
   $('#cells').addEventListener('dblclick', e => { const el = e.target.closest('[data-i]'); if (el) emit('loupe'); });
   on('view', () => { renderGrid(); renderSide(); renderStatus(); renderRight(); renderSelBar(); });
   on('items', ids => { repaintIds(ids); renderSide(); renderStatus(); if (current() && ids.includes(current().id) || S.rightTab === 'project') renderRight(); });

@@ -7,7 +7,7 @@ const api = window.api;
 
 export const current = () => S.view[S.cur] || null;
 export function targets() {
-  if (S.sel.size > 1) return [...S.sel].map(id => S.byId.get(id)).filter(Boolean);
+  if (S.sel.size > 1) return S.selAll || [...S.sel].map(id => S.byId.get(id)).filter(Boolean);
   const c = current();
   return c ? [c] : [];
 }
@@ -185,13 +185,18 @@ const SORT = {
 };
 // Stacks are a Professional-mode tool; Simple mode shows every photo on its own.
 export const stacking = () => S.stack && S.settings.uiMode !== 'simple';
-export function computeView() {
-  const keepId = current() && current().id;
+// Every photo in the current category, filter and search, including those inside closed stacks.
+export function viewAll() {
   const q = S.search.trim().toLowerCase();
   const cat = CAT[S.cat] || CAT.all, fil = FIL[S.filter] || FIL.all;
   const chip = S.chip;
-  let v = S.items.filter(it => cat(it) && fil(it) && (!chip || chip.test(it)) &&
+  return S.items.filter(it => cat(it) && fil(it) && (!chip || chip.test(it)) &&
     (!q || it.name.toLowerCase().includes(q) || it.files.some(f => f.path.toLowerCase().includes(q)) || (it.meta && ((it.meta.camera || '') + ' ' + (it.meta.lens || '')).toLowerCase().includes(q))));
+}
+export function computeView() {
+  const keepId = current() && current().id;
+  let v = viewAll();
+  if (S.selAll) { const inView = new Set(v); S.selAll = S.selAll.filter(x => inView.has(x)); }
   // Stacks: each group of similar shots shows as its best photo, with a badge to open the stack.
   if (stacking() && S.cat !== 'dups') {
     const shown = new Map();
