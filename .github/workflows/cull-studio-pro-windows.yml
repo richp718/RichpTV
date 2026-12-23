@@ -165,6 +165,7 @@ jobs:
           node test/e2e-export-window.js test/fixtures out/e2e-export-window
           node test/e2e-setup.js test/fixtures out/e2e-setup
           node test/e2e-styles.js test/fixtures out/e2e-styles
+          node test/e2e-multiselect.js test/fixtures out/e2e-multiselect
           CSP_FFMPEG_DIR=$PWD/vendor-mac/arm64 node test/e2e-video-setup.js out/clips out/e2e-video-setup
 
       - name: Set version

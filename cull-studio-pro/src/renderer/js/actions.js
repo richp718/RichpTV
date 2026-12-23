@@ -129,7 +129,13 @@ export function toggleNotFace(it, i) {
   markDirty(); rescore(); emit('items', [it.id]);
   toast(f.nf ? 'Marked as not a face. The photo was scored again (click it again to undo).' : 'Counted as a face again');
 }
-export function setStars(n, list = targets()) { return change(list, it => { it.stars = it.stars === n && list.length === 1 && n > 0 ? 0 : n; }); }
+// Clicking the stars a photo already has clears them; with several photos, only when they all have them.
+export function setStars(n, list = targets()) {
+  const same = n > 0 && list.every(it => it.stars === n);
+  const c = change(list, it => { it.stars = same ? 0 : n; });
+  if (list.length > 1 && c) toast(same || !n ? `Cleared the stars of ${c} photos` : `Gave ${c} photos ${n} star${n === 1 ? '' : 's'}`);
+  return c;
+}
 export function setLabel(l, list = targets()) { const same = list.every(it => it.label === l); return change(list, it => { it.label = same ? null : l; }); }
 export function acceptRecs(list) {
   const n = change(list.filter(i => i.rec), it => { it.flag = it.rec === 'keep' ? 1 : -1; it.flagSource = 'user'; });

@@ -834,3 +834,16 @@ html.video #tabs [data-page=profiles], html.video #tProg { display: none !import
 .lnk { background: none; border: 0; color: var(--gold); cursor: pointer; font: inherit; font-size: 13.5px; padding: 2px 4px; }
 .lnk:disabled { color: var(--dim); opacity: .5; cursor: default; }
 @media (max-width: 1150px) { .stw { grid-template-columns: 200px minmax(0, 1fr); } .stadj { grid-column: 1 / -1; max-height: none; } }
+/* Selecting several photos */
+.card .selc { position: absolute; right: 8px; top: 48px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fffc; background: #0009; color: transparent; display: grid; place-items: center; padding: 0; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.card .selc svg { width: 16px; height: 16px; }
+.card:hover .selc, body.selecting .card .selc { opacity: 1; }
+.card.sel .selc { opacity: 1; background: var(--gold); border-color: var(--gold); color: var(--on-acc, #111); }
+.card .selc:hover { border-color: var(--gold); }
+.card.sel:not(.cur) { border: 2px solid var(--gold); }
+#pg-cull { position: relative; }
+.selbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--gold); box-shadow: 0 10px 30px #000a; white-space: nowrap; }
+.selbar[hidden] { display: none; }
+.selbar b { font-size: 15px; margin-right: 4px; }
+.selbar .btn { height: 36px; font-size: 14px; }
+.selbar .starsel button { font-size: 22px; }

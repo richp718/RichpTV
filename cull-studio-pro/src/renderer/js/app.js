@@ -1,7 +1,7 @@
 // Boot, navigation and keyboard.
 import { S, $, $$, on, emit, toast } from './state.js';
 import { save, rescore, refresh, setFlag, setStars, setLabel, acceptRecs, undo, redo, current, targets, clearAiFlags, computeView } from './actions.js';
-import { initView, renderGrid, resizeGrid, renderSide, renderStatus, renderRight, renderHw, setCur, gridCols } from './view.js';
+import { initView, renderGrid, resizeGrid, renderSide, renderStatus, renderRight, renderHw, setCur, gridCols, selectAll } from './view.js';
 import { openLoupe, openCompare, closeViewer, viewerKey, V } from './viewer.js';
 import { renderProjects, renderProfiles, renderSettings, renderHelp, renderExport } from './pages.js';
 import { openProject, newProject, createProject, rescan, analyse, startWorkers } from './project.js';
@@ -82,6 +82,7 @@ function onKey(e) {
   if (e.target.matches('input, select, textarea') && !e.ctrlKey) { if (e.key === 'Escape') e.target.blur(); return; }
   const action = keyActions()[comboOf(e)];
   if (!action) return;
+  if (action === 'selectAll' && e.target.matches('input, textarea')) return; // select the text, as usual
   e.preventDefault();
   if (action === 'save') { save(true).then(() => toast('Project saved')); return; }
   if (action === 'undo') return undo();
@@ -104,6 +105,7 @@ function onKey(e) {
     case 'grid': return setLayout(S.layout === 'grid' ? 'list' : 'grid');
     case 'accept': return acceptRecs(targets());
     case 'red': case 'yellow': case 'green': case 'blue': case 'purple': return setLabel(action);
+    case 'selectAll': return selectAll();
     case 'escape': if (S.sel.size) { S.sel.clear(); setCur(S.cur); } return;
     default: if (/^star[0-5]$/.test(action)) setStars(+action.slice(4));
   }

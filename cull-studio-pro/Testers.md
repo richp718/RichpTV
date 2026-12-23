@@ -36,6 +36,10 @@ Please test this in Lightroom Classic, it is new:
 
 **Save edited JPEGs** makes finished JPEGs without Lightroom. For RAW photos those are made from the preview picture inside the RAW file, so use Lightroom when you need full RAW quality.
 
+## Rating many photos at once
+
+Tick the check mark on each photo you want (or Ctrl/⌘-click, Shift-click a range, or Ctrl/⌘+A for all shown). A bar appears at the bottom: press a star, Pick or Reject there, or on any selected photo's card, and every selected photo changes. Press Esc or **Done** to finish.
+
 ## Sending feedback
 
 Click **Feedback** at the top of the app. You can send it from your email app, Gmail, or copy the text into any email. It includes the app version and computer type; no photos, names or file paths.

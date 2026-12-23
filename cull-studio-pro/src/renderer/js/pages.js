@@ -96,7 +96,7 @@ export async function renderSettings() {
   const el = $('#pg-settings'), s = S.settings;
   const size = await api.cache.size();
   const keys = { ...DEFAULT_KEYS, ...s.shortcuts };
-  const NAMES = { pick: 'Pick', reject: 'Reject', unflag: 'Unflag', star0: 'Clear rating', star1: '1 star', star2: '2 stars', star3: '3 stars', star4: '4 stars', star5: '5 stars', prev: 'Previous', next: 'Next', up: 'Row up', down: 'Row down', loupe: 'Full-screen preview', zoom: 'Zoom', compare: 'Compare', grid: 'Grid / list', accept: 'Accept suggestion', red: 'Red label', yellow: 'Yellow label', green: 'Green label', blue: 'Blue label', purple: 'Purple label', undo: 'Undo', redo: 'Redo', save: 'Save project', nextGroup: 'Next group (compare)', fullscreen: 'Window full screen (viewer)', enter: 'View large', escape: 'Close' };
+  const NAMES = { pick: 'Pick', reject: 'Reject', unflag: 'Unflag', star0: 'Clear rating', star1: '1 star', star2: '2 stars', star3: '3 stars', star4: '4 stars', star5: '5 stars', prev: 'Previous', next: 'Next', up: 'Row up', down: 'Row down', loupe: 'Full-screen preview', zoom: 'Zoom', compare: 'Compare', grid: 'Grid / list', accept: 'Accept suggestion', red: 'Red label', yellow: 'Yellow label', green: 'Green label', blue: 'Blue label', purple: 'Purple label', undo: 'Undo', redo: 'Redo', save: 'Save project', nextGroup: 'Next group (compare)', selectAll: 'Select all photos shown', fullscreen: 'Window full screen (viewer)', enter: 'View large', escape: 'Close' };
   el.innerHTML = `<h1 class="ph1">Settings</h1><p class="lead">Stored on this computer.</p>
   <div class="card2"><h3>Folders and cache</h3>
     <div class="field"><span>Default import folder</span><div class="in"><input type="text" id="sImp" value="${esc(s.importDir)}" placeholder="Not set"><button class="btn" data-pick="importDir">Choose…</button></div></div>
@@ -188,6 +188,7 @@ export function renderHelp() {
     <tr><td>${L('red')} ${L('yellow')} ${L('green')} ${L('blue')} ${L('purple')}</td><td>Colour labels</td></tr>
     <tr><td>${L('prev')} ${L('next')} ${L('up')} ${L('down')}</td><td>Move between photos</td></tr>
     <tr><td>${L('loupe')}</td><td>Full-screen preview; click or ${L('zoom')} to zoom (Fit, 50%, 100%, 200%), drag to pan, wheel to zoom</td></tr>
+    <tr><td>${L('selectAll')}</td><td>Select every photo shown. You can also tick the check mark on a photo, ${CTRL}+click, or Shift+click a range. Stars, Pick, Reject and labels then change all the selected photos (the bar at the bottom, the right panel, the keys or a card's stars); Esc or a plain click goes back to one photo</td></tr>
     <tr><td>${L('compare')}</td><td>Compare the selection (${CTRL}+click several) or the current photo's similar group; ${L('nextGroup')} jumps to the next group</td></tr>
     <tr><td>${L('accept')}</td><td>Accept the suggestion for the selected photos (Assisted mode)</td></tr>
     <tr><td>${L('grid')}</td><td>Switch grid / list</td></tr>

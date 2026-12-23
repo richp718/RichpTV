@@ -5,6 +5,7 @@ import { sensOf, stacking } from './actions.js';
 import { projectStats, PREFS, mainFaces, eyeThreshold, faceEyes } from './engine.mjs';
 import { allProfiles } from './profiles.mjs';
 import { pauseRun, resumeRun, cancelRun, newProject, startCull } from './project.js';
+import { CTRL } from './keys.js';
 
 const GAP = 14, FOOT = 58, LIST_H = 58, HEAD_H = 34;
 const LABEL_COL = { red: '#ef4444', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6', purple: '#a855f7' };
@@ -56,7 +57,7 @@ function cardHtml(it, i) {
   const stackB = stacking() && it.g && it.gSize > 1 && it.gRank === 1 && S.cat !== 'dups' ? `<button class="stackb ${S.openStacks.has(it.g) ? 'open' : ''}" data-stack="${it.g}" title="${S.openStacks.has(it.g) ? 'Close this stack' : `Open the stack: ${it.gSize} similar shots`}">${icon('copy')}${it.gSize}</button>` : '';
   const conf = showRec() && it.rec ? `<span class="conf"><i style="width:${Math.round(it.conf * 100)}%;background:${it.rec === 'keep' ? 'var(--keep)' : 'var(--rej)'}"></i></span>` : '';
   const lab = it.label ? `<span class="lb" style="background:${LABEL_COL[it.label]}"></span>` : '';
-  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : S.project && S.project.waiting ? 'Press Start Cull' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button></div>
+  return `<div class="im" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : `<span class="ph">${it.err ? esc(it.err).slice(0, 60) : it.missing ? 'File missing' : S.project && S.project.waiting ? 'Press Start Cull' : 'Analysing…'}</span>`}${rec}${stackB}${flag}<span class="tags">${tagsHtml(it)}</span>${showRec() && it.score != null ? `<span class="score">${it.score}</span>` : ''}${conf}<button class="open" data-open title="View large (double-click or Space)">${icon('search')}</button><button class="selc" data-selc title="Select this photo (to star or flag several at once)">${icon('check')}</button></div>
   <div class="ft"><div class="ftr"><div class="stars">${starHtml(it.stars)}</div>${flagBtns(it)}</div><div class="nm">${lab}<span>${esc(displayName(it))}</span></div></div>`;
 }
 function rowHtml(it) {
@@ -358,6 +359,7 @@ function meter(label, v, note) { return `<div class="meter"><span>${label}</span
 export function renderPhotoPanel() {
   const el = $('#rPhoto'), it = current();
   if (!it) { el.innerHTML = '<p class="note">Select a photo.</p>'; return; }
+  if (S.sel.size > 1) return renderMultiPanel(el);
   const a = it.a, m = it.meta || {}, c = it._comps || {};
   const srcLine = !a ? (it.err ? `<span class="bad-t">${esc(it.err)}</span>` : 'Not analysed yet')
     : a.src === 'embedded-preview' ? `Analysed from the camera's embedded JPEG preview (${a.w}×${a.h}), not decoded RAW data`
@@ -387,6 +389,58 @@ export function renderPhotoPanel() {
   if (faces.length) loadImg(previewUrl(it)).then(im => { if (current() !== it) return; el.querySelectorAll('canvas[data-fi]').forEach(cv => drawFace(cv, im, faces[+cv.dataset.fi])); }).catch(() => {});
 }
 
+// ---------- several photos selected ----------
+// Ctrl/⌘-click, Shift-click, the check mark on a card, or Ctrl/⌘+A. Stars, Pick/Reject and labels then
+// change every selected photo.
+const selList = () => [...S.sel].map(id => S.byId.get(id)).filter(Boolean);
+const allSame = (l, f) => (l.length && l.every(x => f(x) === f(l[0])) ? f(l[0]) : undefined);
+// keepCur: Ctrl-click keeps the current photo in the selection; the check mark selects only what is ticked
+function toggleSel(i, keepCur) {
+  const it = S.view[i]; if (!it) return;
+  if (!S.sel.size && keepCur && current()) S.sel.add(current().id);
+  S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id);
+  setCur(i, { keepSel: true, scroll: false });
+}
+export function selectAll() {
+  if (S.page !== 'cull' || !S.view.length) return;
+  for (const it of S.view) S.sel.add(it.id);
+  setCur(S.cur, { keepSel: true, scroll: false });
+  toast(`${fmtN(S.sel.size)} photos selected: press a star, Pick or Reject to change them all (Esc to clear)`, 3500);
+}
+export function clearSel() { S.sel.clear(); setCur(S.cur, { scroll: false }); }
+function starsRow(l, attr) {
+  const s = allSame(l, x => x.stars || 0);
+  return [1, 2, 3, 4, 5].map(n => `<button ${attr}="${n}" class="${s != null && n <= s ? 'on' : ''}" title="${n} star${n > 1 ? 's' : ''} for all selected" aria-label="${n} stars">★</button>`).join('');
+}
+function renderMultiPanel(el) {
+  const l = selList(), n = l.length, f = allSame(l, x => x.flag || 0), lb = allSame(l, x => x.label || null);
+  el.innerHTML = `<div class="photo"><div class="ttl">${fmtN(n)} photos selected</div>
+  <p class="note">Stars, Pick, Reject and labels here change all ${fmtN(n)}. Click a photo without ${CTRL} to select just one again, or press Esc.</p>
+  <div class="flagrow"><button class="btn k ${f === 1 ? 'on' : ''}" data-f="1">${icon('check')}Pick all</button><button class="btn r ${f === -1 ? 'on' : ''}" data-f="-1">${icon('x')}Reject all</button><button class="btn" data-f="0">Clear</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="starsel">${starsRow(l, 'data-s')}</div>
+  <div class="labels"><button class="none ${lb === null ? 'on' : ''}" data-l="" title="No label"></button>${Object.entries(LABEL_COL).map(([k, v]) => `<button data-l="${k}" class="${lb === k ? 'on' : ''}" style="background:${v}" title="${k}"></button>`).join('')}</div></div>
+  <div class="flagrow"><button class="btn" id="pSelAll">Select all ${fmtN(S.view.length)}</button><button class="btn" id="pSelNone">Clear selection</button></div></div>`;
+  el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { setFlag(+b.dataset.f, selList()); renderPhotoPanel(); });
+  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { setStars(+b.dataset.s, selList()); renderPhotoPanel(); });
+  el.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { setLabel(b.dataset.l || null, selList()); renderPhotoPanel(); });
+  $('#pSelAll').onclick = selectAll; $('#pSelNone').onclick = clearSel;
+}
+// The bar over the grid while several photos are selected
+export function renderSelBar() {
+  const bar = $('#selbar'); if (!bar) return;
+  const l = S.sel.size > 1 ? selList() : [];
+  bar.hidden = !l.length || S.page !== 'cull';
+  document.body.classList.toggle('selecting', S.sel.size > 0);
+  if (bar.hidden) return;
+  const f = allSame(l, x => x.flag || 0);
+  bar.innerHTML = `<b>${fmtN(l.length)} selected</b><span class="starsel">${starsRow(l, 'data-bs')}</span>
+    <button class="btn k ${f === 1 ? 'on' : ''}" data-bf="1">${icon('check')}Pick</button><button class="btn r ${f === -1 ? 'on' : ''}" data-bf="-1">${icon('x')}Reject</button>
+    <button class="btn" id="sbAll" ${l.length >= S.view.length ? 'disabled' : ''}>Select all ${fmtN(S.view.length)}</button><button class="btn" id="sbNone" title="Clear the selection (Esc)">${icon('x')}Done</button>`;
+  bar.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => setStars(+b.dataset.bs, selList()));
+  bar.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => setFlag(+b.dataset.bf, selList()));
+  $('#sbAll').onclick = selectAll; $('#sbNone').onclick = clearSel;
+}
+
 // ---------- wiring ----------
 export function initView() {
   const wrap = $('#gridwrap');
@@ -399,33 +453,35 @@ export function initView() {
     if (star) {
       e.stopPropagation();
       const n = +star.dataset.star;
-      const list = S.sel.has(it.id) && S.sel.size > 1 ? [...S.sel].map(id => S.project.items.find(x => x.id === id)).filter(Boolean) : [it];
+      const list = S.sel.has(it.id) && S.sel.size > 1 ? selList() : [it];
       if (!S.sel.has(it.id)) setCur(i, { scroll: false });
-      setStars(it.stars === n ? 0 : n, list);
+      setStars(n, list);
       return;
     }
     const fb = e.target.closest('[data-flag]');
     if (fb) {
       e.stopPropagation();
-      const list = S.sel.has(it.id) && S.sel.size > 1 ? [...S.sel].map(id => S.project.items.find(x => x.id === id)).filter(Boolean) : [it];
+      const list = S.sel.has(it.id) && S.sel.size > 1 ? selList() : [it];
       if (!S.sel.has(it.id)) setCur(i, { scroll: false });
       setFlag(+fb.dataset.flag, list);
       return;
     }
+    if (e.target.closest('[data-selc]')) { e.stopPropagation(); toggleSel(i, false); return; }
     if (e.target.closest('[data-open]')) { setCur(i, { scroll: false }); emit('loupe'); return; }
     const sb = e.target.closest('[data-stack]');
     if (sb) { const g = +sb.dataset.stack; S.openStacks.has(g) ? S.openStacks.delete(g) : S.openStacks.add(g); refresh(); setCur(S.view.findIndex(x => x.id === it.id), { scroll: false }); return; }
-    if (e.ctrlKey || e.metaKey) { S.sel.size === 0 && current() && S.sel.add(current().id); S.sel.has(it.id) ? S.sel.delete(it.id) : S.sel.add(it.id); setCur(i, { keepSel: true, scroll: false }); }
+    if (e.ctrlKey || e.metaKey) toggleSel(i, true);
     else if (e.shiftKey) { const a = Math.min(S.cur, i), b = Math.max(S.cur, i); S.sel.clear(); for (let k = a; k <= b; k++) S.sel.add(S.view[k].id); setCur(i, { keepSel: true, scroll: false }); }
     else setCur(i, { scroll: false });
   });
   $('#cells').addEventListener('dblclick', e => { const el = e.target.closest('[data-i]'); if (el) emit('loupe'); });
-  on('view', () => { renderGrid(); renderSide(); renderStatus(); renderRight(); });
+  on('view', () => { renderGrid(); renderSide(); renderStatus(); renderRight(); renderSelBar(); });
   on('items', ids => { repaintIds(ids); renderSide(); renderStatus(); if (current() && ids.includes(current().id) || S.rightTab === 'project') renderRight(); });
   on('scored', () => { for (const [i, el] of els) paint(el, i); renderSide(); renderStatus(); renderRight(); });
   on('analysed', ids => repaintIds(ids));
   on('progress', () => { renderStatus(); renderSide(); if (S.rightTab === 'project') renderProjectPanel(); });
-  on('cur', () => { if (S.rightTab === 'photo') renderPhotoPanel(); });
+  on('cur', () => { if (S.rightTab === 'photo') renderPhotoPanel(); renderSelBar(); });
+  on('items', () => { if (S.sel.size > 1) renderSelBar(); });
   on('hw', renderHw);
   on('dirty', () => { document.title = 'Cull Studio Pro' + (S.dirty && !S.settings.autosave ? ' • unsaved' : ''); });
 }
