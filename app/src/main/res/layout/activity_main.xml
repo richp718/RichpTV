@@ -133,6 +133,7 @@
                 <Button android:id="@+id/btnFormat" style="@style/Btn" android:text="Live stream format" />
                 <Button android:id="@+id/btnCopyTo" style="@style/Btn" android:text="Copy to another TV" />
                 <Button android:id="@+id/btnCopyFrom" style="@style/Btn" android:text="Copy from another TV" />
+                <Button android:id="@+id/btnClose" style="@style/Btn" android:text="Close app" />
 
                 <TextView
                     android:layout_width="match_parent"

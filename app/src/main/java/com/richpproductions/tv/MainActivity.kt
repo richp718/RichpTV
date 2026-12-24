@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private var epgJob: Job? = null
     private var searchJob: Job? = null
     private var loaded = false
+    private var closing = false
     private var show: LoadingShow? = null
     private var skipShow: CompletableDeferred<Unit>? = null
     private var refreshOnResume = false
@@ -159,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnReload).setOnClickListener { loadPlaylist(force = true) }
         findViewById<Button>(R.id.btnCopyTo).setOnClickListener { Transfer.showSend(this) }
         findViewById<Button>(R.id.btnCopyFrom).setOnClickListener { Transfer.showReceive(this) { loadPlaylist(force = true) } }
+        findViewById<Button>(R.id.btnClose).setOnClickListener { closing = true; finishAndRemoveTask() }
         btnFormat.setOnClickListener {
             Prefs.liveFormat = if (Prefs.liveFormat == "ts") "m3u8" else "ts"
             Toast.makeText(this, "Live format set to ${Prefs.liveFormat.uppercase()}. Reloading…", Toast.LENGTH_SHORT).show()
@@ -193,6 +195,12 @@ class MainActivity : AppCompatActivity() {
             grid.adapter?.let { it.notifyItemRangeChanged(0, it.itemCount) }
             restoreFocus()
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Close app really closes it: frees the memory, and the next start is a fresh one
+        if (closing) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     private fun openSetup() = setupLauncher.launch(Intent(this, SetupActivity::class.java))
