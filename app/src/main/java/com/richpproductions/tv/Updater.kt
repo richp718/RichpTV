@@ -15,7 +15,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** Checks GitHub for a newer RichpTV build and installs it. */
+/** Checks GitHub for a newer build and installs it. */
 object Updater {
     private const val API = "https://api.github.com/repos/richp718/RichpTV/releases/latest"
 
@@ -24,7 +24,7 @@ object Updater {
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(API)
-                .header("User-Agent", "RichpTV-updater")
+                .header("User-Agent", "TheWatcher-updater")
                 .header("Accept", "application/vnd.github+json")
                 .build()
             Repo.http.newCall(req).execute().use { r ->
@@ -56,8 +56,8 @@ object Updater {
     }
 
     suspend fun download(ctx: Context, url: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        val f = File(updateDir(ctx), "RichpTV.apk")
-        val req = Request.Builder().url(url).header("User-Agent", "RichpTV-updater").build()
+        val f = File(updateDir(ctx), "TheWatcher.apk")
+        val req = Request.Builder().url(url).header("User-Agent", "TheWatcher-updater").build()
         Repo.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Download failed (${r.code})")
             val body = r.body ?: throw IOException("Download failed")

@@ -1,6 +1,6 @@
-# RichpTV
+# The Watcher
 
-An IPTV player for Fire TV, Google TV / Android TV and Android phones, by RichpProductions.
+An IPTV player for Fire TV, Google TV / Android TV and Android phones.
 You add your own M3U link or Xtream login. The app has no channels of its own.
 
 ## Features
@@ -13,9 +13,9 @@ You add your own M3U link or Xtream login. The app has no channels of its own.
 - Set up from your phone by scanning a QR code on the TV
 
 ## Getting the app
-Every time code is pushed to GitHub, the "Build RichpTV APK" action builds the app.
+Every time code is pushed to GitHub, the "Build The Watcher APK" action builds the app.
 The newest file is always at:
 
-https://github.com/<your-username>/<repo-name>/releases/latest/download/RichpTV.apk
+https://github.com/<your-username>/<repo-name>/releases/latest/download/TheWatcher.apk
 
 Type that link into the Downloader app on your Fire TV or Google TV to install it.

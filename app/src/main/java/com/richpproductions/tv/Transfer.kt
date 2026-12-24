@@ -50,6 +50,7 @@ object Transfer {
     /** Restore from the text of a setup file. True if it worked. */
     fun restoreText(text: String): Boolean = try {
         val j = JSONObject(text.trim())
+        // "RichpTV" is the original app name. It stays as the file marker so older setup files still work.
         if (j.optString("app") != "RichpTV" || !j.has("prefs")) false
         else { Prefs.importAll(j); true }
     } catch (_: Exception) { false }
@@ -78,11 +79,14 @@ object Transfer {
             try {
                 c.soTimeout = 15000
                 val first = c.getInputStream().bufferedReader().readLine() ?: return
-                val ok = first.startsWith("GET /richptv-backup?pin=$pin ") || first.startsWith("GET /richptv-backup?pin=$pin&")
+                // TVs ask for /richptv-backup (older versions only know that one); phones use /setup-file.
+                val ok = listOf("richptv-backup", "setup-file").any {
+                    first.startsWith("GET /$it?pin=$pin ") || first.startsWith("GET /$it?pin=$pin&")
+                }
                 val download = ok && first.contains("&file=1")
                 val body = (if (ok) Prefs.exportAll().toString(1) else """{"error":"wrong code"}""").toByteArray(Charsets.UTF_8)
                 val out = c.getOutputStream()
-                val disp = if (download) "Content-Disposition: attachment; filename=\"RichpTV-setup.json\"\r\n" else ""
+                val disp = if (download) "Content-Disposition: attachment; filename=\"TheWatcher-setup.json\"\r\n" else ""
                 out.write(("HTTP/1.1 ${if (ok) "200 OK" else "403 Forbidden"}\r\nContent-Type: application/json; charset=utf-8\r\n" +
                         disp + "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
                 out.write(body)
@@ -107,7 +111,7 @@ object Transfer {
         val last = ip.substringAfterLast('.')
         val portPart = if (server.port == PORTS.first) "" else "-${server.port - PORTS.first + 1}"
         val code = "$last-$pin$portPart"
-        val fileUrl = "http://$ip:${server.port}/richptv-backup?pin=$pin&file=1"
+        val fileUrl = "http://$ip:${server.port}/setup-file?pin=$pin&file=1"
         val same = TextView(a).apply {
             text = "SAME HOUSE\n\nOn the other TV choose\n\"Copy from another TV\" and enter:\n\n$code\n\nIf that fails, type the full address:\n$ip-$pin"
             textSize = 18f

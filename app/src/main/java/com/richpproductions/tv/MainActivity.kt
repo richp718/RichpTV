@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
             if (rel.build > Updater.currentBuild(this@MainActivity)) {
                 latestRelease = rel
                 btnUpdate.text = "⬇  Update app  (new version ready)"
-                Toast.makeText(this@MainActivity, "A RichpTV update is ready.  Go to Settings → Update app.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "An update for The Watcher is ready.  Go to Settings → Update app.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -240,8 +240,8 @@ class MainActivity : AppCompatActivity() {
                 btnUpdate.text = "⬇  Install update"
                 if (!Updater.install(this@MainActivity, file)) {
                     Toast.makeText(this@MainActivity,
-                        "One-time step: allow RichpTV to install apps, then come back and click Install update.\n" +
-                        "Fire TV: Settings → My Fire TV → Developer Options → Install Unknown Apps → RichpTV → On",
+                        "One-time step: allow The Watcher to install apps, then come back and click Install update.\n" +
+                        "Fire TV: Settings → My Fire TV → Developer Options → Install Unknown Apps → The Watcher → On",
                         Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {

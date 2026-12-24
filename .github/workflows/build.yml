@@ -1,4 +1,4 @@
-name: Build RichpTV APK
+name: Build The Watcher APK
 
 on:
   push:
@@ -27,12 +27,17 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Name the file
-        run: cp app/build/outputs/apk/release/app-release.apk RichpTV.apk
+        # RichpTV.apk is the old name, kept so download links people already have still work.
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk TheWatcher.apk
+          cp app/build/outputs/apk/release/app-release.apk RichpTV.apk
 
       - name: Publish download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RichpTV build ${{ github.run_number }}
-          files: RichpTV.apk
+          name: The Watcher build ${{ github.run_number }}
+          files: |
+            TheWatcher.apk
+            RichpTV.apk
           make_latest: true

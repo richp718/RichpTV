@@ -27,7 +27,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="RichpTV is a player. Enter the M3U link or Xtream login from your TV provider."
+                android:text="The Watcher is a player. Enter the M3U link or Xtream login from your TV provider."
                 android:textColor="@color/muted"
                 android:textSize="15sp" />
 
