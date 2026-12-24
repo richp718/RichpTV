@@ -37,7 +37,7 @@ import java.util.Locale
 /** Grid TV guide: channels down the side, programmes across a 3-hour timeline.
  *  OK on a channel = live preview in the top-left box; OK again on the same channel = full screen.
  *  Hold OK = favorite / hide that channel. */
-class GuideActivity : AppCompatActivity() {
+class GuideActivity : BrowseActivity() {
 
     private val windowMinutes = 180
     private var winStart = 0L          // unix seconds

@@ -115,6 +115,14 @@ object Prefs {
         hidChCache = null
     }
 
+    // ----- multi-screen -----
+    var multiKeys: List<String>
+        get() = str("multi").split("\n")
+        set(v) = put("multi", v.joinToString("\n"))
+    var multiCount: Int
+        get() = if (str("multiCount") == "4") 4 else 2
+        set(v) = put("multiCount", v.toString())
+
     val hasPlaylist: Boolean
         get() = (mode == "m3u" && m3uUrl.isNotBlank()) ||
                 (mode == "xtream" && server.isNotBlank() && user.isNotBlank())

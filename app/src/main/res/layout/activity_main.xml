@@ -29,6 +29,7 @@
         <TextView android:id="@+id/navMovies" style="@style/NavItem" android:text="🎬  Movies" />
         <TextView android:id="@+id/navSeries" style="@style/NavItem" android:text="🎞  Series" />
         <TextView android:id="@+id/navGuide" style="@style/NavItem" android:text="📅  TV Guide" />
+        <TextView android:id="@+id/navMulti" style="@style/NavItem" android:text="🔲  Multi-screen" />
         <TextView android:id="@+id/navFavs" style="@style/NavItem" android:text="★  Favorites" />
         <TextView android:id="@+id/navSearch" style="@style/NavItem" android:text="🔍  Search" />
         <TextView android:id="@+id/navSettings" style="@style/NavItem" android:text="⚙  Settings" />

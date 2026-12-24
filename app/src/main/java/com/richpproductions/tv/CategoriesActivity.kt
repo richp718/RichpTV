@@ -10,7 +10,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
 /** Hide or show whole categories (countries, languages…), or single channels inside a Live TV category. */
-class CategoriesActivity : AppCompatActivity() {
+class CategoriesActivity : BrowseActivity() {
 
     private var kind = Kind.LIVE
     private var groups: List<Pair<String, Int>> = emptyList()

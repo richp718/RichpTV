@@ -29,6 +29,14 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var overlay: TextView
+    private lateinit var info: TextView
+    private lateinit var btnInfo: View
+    private val infoTick = object : Runnable {
+        override fun run() {
+            info.text = infoText()
+            handler.postDelayed(this, 1000)
+        }
+    }
     private var player: ExoPlayer? = null
     private var index = 0
     private var retries = 0
@@ -52,6 +60,10 @@ class PlayerActivity : AppCompatActivity() {
         overlay = findViewById(R.id.overlay)
         playerView.setShowSubtitleButton(true)
         playerView.controllerShowTimeoutMs = 4000
+        info = findViewById(R.id.info)
+        btnInfo = findViewById(R.id.btnInfo)
+        btnInfo.setOnClickListener { toggleInfo() }
+        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> btnInfo.visibility = v })
         index = intent.getIntExtra("index", 0)
         if (queue.isEmpty()) finish()
     }
@@ -72,6 +84,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = p
         player = p
         play(index)
+        if (info.visibility == View.VISIBLE) handler.post(infoTick)
     }
 
     override fun onStop() {
@@ -170,6 +183,44 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- video info ----------------
+
+    private fun toggleInfo() {
+        handler.removeCallbacks(infoTick)
+        if (info.visibility == View.VISIBLE) info.visibility = View.GONE
+        else { info.visibility = View.VISIBLE; infoTick.run() }
+    }
+
+    private fun infoText(): String {
+        val p = player ?: return ""
+        val v = p.videoFormat
+        val a = p.audioFormat
+        fun codec(mime: String?) = when (mime) {
+            null -> "unknown"
+            MimeTypes.VIDEO_H264 -> "H.264"
+            MimeTypes.VIDEO_H265 -> "H.265 (HEVC)"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+            MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital Plus"
+            else -> mime.substringAfter('/').uppercase()
+        }
+        fun rate(b: Int?) = if (b == null || b <= 0) "" else if (b >= 1_000_000) "   ·   %.1f Mbps".format(java.util.Locale.US, b / 1e6) else "   ·   ${b / 1000} kbps"
+        val lines = ArrayList<String>()
+        if (v == null) lines.add("Picture:  waiting…") else {
+            val label = when { v.height >= 2000 -> " (4K)"; v.height >= 1000 -> " (Full HD)"; v.height >= 700 -> " (HD)"; else -> "" }
+            val fps = if (v.frameRate > 0) "   ·   %.0f fps".format(java.util.Locale.US, v.frameRate) else ""
+            lines.add("Picture:  ${v.width} × ${v.height}$label$fps")
+            lines.add("Video:  ${codec(v.sampleMimeType)}${rate(v.bitrate)}")
+        }
+        if (a != null) {
+            val ch = when (a.channelCount) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }
+            lines.add("Sound:  ${codec(a.sampleMimeType)}${if (ch.isNotEmpty()) "   ·   $ch" else ""}${rate(a.bitrate)}")
+        }
+        lines.add("Buffer:  ${p.totalBufferedDuration / 1000} seconds ahead")
+        p.videoDecoderCounters?.let { it.ensureUpdated(); lines.add("Dropped frames:  ${it.droppedBufferCount}") }
+        return lines.joinToString("\n")
+    }
+
     private fun savePosition() {
         val item = current ?: return
         val p = player ?: return
@@ -188,6 +239,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) toggleInfo()
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && isLive) {
             val controls = playerView.isControllerFullyVisible
             when (event.keyCode) {

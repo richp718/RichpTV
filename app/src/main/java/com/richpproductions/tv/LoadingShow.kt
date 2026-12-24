@@ -78,7 +78,8 @@ object LoadingPicks {
 
 /** Full-screen loading screen: big posters drift one way while a blurred copy drifts the other. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class LoadingShow(context: Context) : FrameLayout(context) {
+class LoadingShow(context: Context, private val saver: Boolean = false) : FrameLayout(context) {
+    private val slideMs = if (saver) 9000L else SLIDE_MS
     private val slides = FrameLayout(context)
     private val opening: View
     private val corner: View
@@ -136,11 +137,12 @@ class LoadingShow(context: Context) : FrameLayout(context) {
             while (isActive) {
                 if (list.isEmpty()) list = picks()
                 if (list.isEmpty()) { delay(700); continue }
-                val pick = list[i++ % list.size]
+                if (i >= list.size) { i = 0; list = emptyList(); continue }   // all seen: ask for a new set
+                val pick = list[i++]
                 val art = load(pick)
                 if (art == null) { delay(200); continue }
                 showSlide(pick, art.first, art.second)
-                delay(SLIDE_MS)
+                delay(slideMs)
             }
         }
     }
@@ -191,11 +193,19 @@ class LoadingShow(context: Context) : FrameLayout(context) {
         slides.addView(slide, LayoutParams(-1, -1))
 
         val line = LinearInterpolator()
-        val ms = SLIDE_MS + FADE_MS + 800
+        val ms = slideMs + FADE_MS + 800
         bg.animate().translationX(-dir * w * 0.05f).setDuration(ms).setInterpolator(line).start()
         img.animate().translationX(dir * w * 0.035f).scaleX(1.05f).scaleY(1.05f).setDuration(ms).setInterpolator(line).start()
         title.animate().translationX(-dir * w * 0.02f).setDuration(ms).setInterpolator(line).start()
 
+        if (saver) {
+            message.text = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
+            message.textSize = 26f
+            // nudge the words around so they can't burn into the screen
+            for (v in listOf(corner, message)) {
+                v.translationX = dp((-20..20).random()).toFloat(); v.translationY = dp((-20..10).random()).toFloat()
+            }
+        }
         val old = current
         current = slide
         slide.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(DecelerateInterpolator())

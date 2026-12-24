@@ -29,7 +29,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : BrowseActivity() {
 
     enum class Section { LIVE, MOVIES, SERIES, FAVS, SEARCH, SETTINGS }
 
@@ -104,6 +104,10 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.navGuide).setOnClickListener {
             if (loaded) startActivity(Intent(this, GuideActivity::class.java))
+        }
+
+        findViewById<TextView>(R.id.navMulti).setOnClickListener {
+            if (loaded) startActivity(Intent(this, MultiActivity::class.java))
         }
 
         for ((s, v) in navs) {
@@ -183,8 +187,11 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.hasPlaylist) loadPlaylist() else openSetup()
     }
 
+    override fun saverAllowed() = show == null
+
     override fun onResume() {
         super.onResume()
+        if (fromSaver) return   // leave the highlight where it was
         // refresh favourite stars after returning from the player
         if (loaded && (section == Section.FAVS || refreshOnResume)) {
             refreshOnResume = false
@@ -484,8 +491,10 @@ class MainActivity : AppCompatActivity() {
         val favLabel = if (Prefs.isFav(item.key)) "Remove from Favorites" else "★ Add to Favorites"
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(item.name)
-            .setItems(arrayOf(favLabel, "Hide this channel")) { _, which ->
-                if (which == 0) toggleFavAt(pos, item) else {
+            .setItems(arrayOf(favLabel, "Watch in multi-screen", "Hide this channel")) { _, which ->
+                if (which == 0) toggleFavAt(pos, item)
+                else if (which == 1) startActivity(Intent(this, MultiActivity::class.java).putExtra("add", item.key))
+                else {
                     Prefs.hideChannel(item.key)
                     Toast.makeText(this, "Hid \"${item.name}\". Undo in Settings → Choose categories.", Toast.LENGTH_LONG).show()
                     sourceList = sourceList.filter { it.key != item.key }

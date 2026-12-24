@@ -15,7 +15,7 @@ import coil.load
 import kotlinx.coroutines.launch
 
 /** Info page for a movie or a series: poster, description, Play. */
-class DetailActivity : AppCompatActivity() {
+class DetailActivity : BrowseActivity() {
 
     private lateinit var item: Item
     private lateinit var btnPlay: Button

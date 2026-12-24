@@ -314,6 +314,12 @@ object Repo {
     private fun cats(action: String): List<Pair<String, String>> =
         arr(action).map { js(it, "category_id") to js(it, "category_name").ifBlank { "Other" } }
 
+    /** How many streams the login may play at once, or 0 when the provider doesn't say. */
+    suspend fun maxConnections(): Int = withContext(Dispatchers.IO) {
+        if (!isXtream) return@withContext 0
+        try { JSONObject(fetch(api())).optJSONObject("user_info")?.optInt("max_connections", 0) ?: 0 } catch (e: Exception) { 0 }
+    }
+
     private fun loadXtream() {
         val authText = try { fetch(api()) } catch (e: IOException) {
             throw IOException("Couldn't reach the server. Check the server address.\n(${e.message})")
