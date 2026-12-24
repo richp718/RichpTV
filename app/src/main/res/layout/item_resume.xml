@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="219dp" android:layout_height="119dp" android:layout_marginStart="2dp" android:layout_marginEnd="6dp" android:clickable="true" android:focusable="true" android:foreground="@drawable/ring">
+    <com.richpproductions.tv.RoundBox android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="1dp">
+        <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
+        <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card_shade" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:layout_marginStart="9dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="14sp" android:textStyle="bold" />
+            <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#DDE5F0" android:textSize="11sp" />
+            <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="5dp" android:max="100" android:progressDrawable="@drawable/progress" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/check" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="top|end" android:layout_margin="8dp" android:background="@drawable/check_badge" android:visibility="gone">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:padding="4dp" android:src="@drawable/ic_check" app:tint="@color/ink" />
+        </FrameLayout>
+    </com.richpproductions.tv.RoundBox>
+</FrameLayout>

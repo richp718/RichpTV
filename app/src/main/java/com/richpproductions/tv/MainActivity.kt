@@ -2,74 +2,49 @@ package com.richpproductions.tv
 
 import android.content.Intent
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
-import android.widget.ScrollView
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.doOnNextLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
+/** The menu across the top and the page under it. */
 class MainActivity : BrowseActivity() {
 
-    enum class Section { LIVE, MOVIES, SERIES, FAVS, SEARCH, SETTINGS }
-
+    val scope: CoroutineScope get() = lifecycleScope
+    private lateinit var topBar: TopBar
+    private lateinit var box: FrameLayout
+    private val pages = HashMap<Section, Page>()
     private var section: Section? = null
-    private lateinit var navs: Map<Section, TextView>
-    private lateinit var cats: RecyclerView
-    private lateinit var grid: RecyclerView
-    private lateinit var header: TextView
-    private lateinit var epg: TextView
-    private lateinit var search: EditText
-    private lateinit var contentBox: View
-    private lateinit var settingsBox: ScrollView
-    private lateinit var setInfo: TextView
-    private lateinit var btnFormat: Button
+    private val page: Page? get() = section?.let { pages[it] }
 
-    private lateinit var catAdapter: CatAdapter
-    private lateinit var rowAdapter: ItemAdapter
-    private lateinit var posterAdapter: ItemAdapter
-
-    private var sourceList: List<Item> = emptyList()
-    private var favLists: List<List<Item>> = emptyList()
-    private var shown: List<Item> = emptyList()
-    private var catJob: Job? = null
-    private var epgJob: Job? = null
-    private var searchJob: Job? = null
     private var loaded = false
+    /** The playlist couldn't be loaded; Settings offers to try again. */
+    var loadFailed = false
+        private set
+    private var loadError = ""
     private var closing = false
-    /** A list under the highlight is being replaced; the menu must not react to the highlight passing through. */
-    private var rebuilding = false
     private var show: LoadingShow? = null
     private var skipShow: CompletableDeferred<Unit>? = null
-    private var refreshOnResume = false
-    private var expanded = false
-    private lateinit var navPanel: View
+    /** Compared on return, to notice something was hidden on another screen. */
+    private var hiddenSeen = 0
+    private var stopped = false
     private var latestRelease: Updater.Release? = null
     private var downloaded: Pair<Int, java.io.File>? = null
     private lateinit var btnUpdate: Button
-
-    private val time = SimpleDateFormat("h:mm a", Locale.US)
 
     private val setupLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Prefs.hasPlaylist) loadPlaylist() else if (!loaded) finish()
@@ -79,112 +54,38 @@ class MainActivity : BrowseActivity() {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
         setContentView(R.layout.activity_main)
-
-        navs = mapOf(
-            Section.LIVE to findViewById(R.id.navLive),
-            Section.MOVIES to findViewById(R.id.navMovies),
-            Section.SERIES to findViewById(R.id.navSeries),
-            Section.FAVS to findViewById(R.id.navFavs),
-            Section.SEARCH to findViewById(R.id.navSearch),
-            Section.SETTINGS to findViewById(R.id.navSettings)
-        )
-        cats = findViewById(R.id.cats)
-        grid = findViewById(R.id.grid)
-        header = findViewById(R.id.header)
-        epg = findViewById(R.id.epg)
-        search = findViewById(R.id.search)
-        contentBox = findViewById(R.id.contentBox)
-        settingsBox = findViewById(R.id.settingsBox)
-        setInfo = findViewById(R.id.setInfo)
-        btnFormat = findViewById(R.id.btnFormat)
-        navPanel = findViewById(R.id.nav)
-        // moving into the grid hides the menus so more posters fit
-        grid.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
-            if (now != null && !expanded && isInGrid(now)) setExpanded(true)
+        topBar = findViewById(R.id.topBar)
+        box = findViewById(R.id.pageBox)
+        topBar.onPick = { s ->
+            when {
+                s == Section.SETTINGS -> profileMenu()
+                !loaded -> {}
+                else -> goTo(s)
+            }
         }
+        // Settings always exists: it is where a broken playlist gets fixed
+        pages[Section.SETTINGS] = SettingsPage(this, add(R.layout.page_settings))
         btnUpdate = findViewById(R.id.btnUpdate)
         btnUpdate.setOnClickListener { updateApp() }
-
-        findViewById<TextView>(R.id.navGuide).setOnClickListener {
-            if (loaded) startActivity(Intent(this, GuideActivity::class.java))
-        }
-
-        findViewById<TextView>(R.id.navMulti).setOnClickListener {
-            if (loaded) startActivity(Intent(this, MultiActivity::class.java))
-        }
-
-        for ((s, v) in navs) {
-            // Posted: focus can land here in the middle of a list redraw, and changing lists then crashes.
-            v.setOnFocusChangeListener { _, f ->
-                if (f && loaded && !rebuilding) v.post { if (v.isFocused && loaded && !rebuilding) selectSection(s) }
-            }
-            v.setOnClickListener {
-                if (!loaded && s != Section.SETTINGS) return@setOnClickListener
-                selectSection(s)
-                moveRightFromNav()
-            }
-        }
-
-        catAdapter = CatAdapter(
-            onFocus = { i ->
-                catJob?.cancel()
-                catJob = lifecycleScope.launch {
-                    delay(250)
-                    catAdapter.select(i)
-                    showCategory(i)
-                }
-            },
-            onClick = { i ->
-                catJob?.cancel()
-                catAdapter.select(i)
-                showCategory(i)
-                focusGrid()
-            },
-            onLong = { i -> hideCategory(i) }
-        )
-        cats.layoutManager = LinearLayoutManager(this)
-        cats.itemAnimator = null
-        cats.adapter = catAdapter
-
-        rowAdapter = ItemAdapter(true, ::onItemClick, ::onItemLong, ::onItemFocus)
-        posterAdapter = ItemAdapter(false, ::onItemClick, ::onItemLong, ::onItemFocus)
-        grid.itemAnimator = null
-
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                searchJob?.cancel()
-                searchJob = lifecycleScope.launch {
-                    delay(350)
-                    doSearch(s?.toString()?.trim() ?: "")
-                }
-            }
-        })
-
-        findViewById<Button>(R.id.btnPlaylist).setOnClickListener { openSetup() }
-        findViewById<Button>(R.id.btnCats).setOnClickListener {
-            refreshOnResume = true
-            startActivity(Intent(this, CategoriesActivity::class.java))
-        }
-        findViewById<Button>(R.id.btnReload).setOnClickListener { loadPlaylist(force = true) }
-        findViewById<Button>(R.id.btnCopyTo).setOnClickListener { Transfer.showSend(this) }
-        findViewById<Button>(R.id.btnCopyFrom).setOnClickListener { Transfer.showReceive(this) { loadPlaylist(force = true) } }
-        findViewById<Button>(R.id.btnClose).setOnClickListener { closing = true; finishAndRemoveTask() }
-        btnFormat.setOnClickListener {
+        click(R.id.btnPlaylist) { openSetup() }
+        click(R.id.btnCats) { openCategories() }
+        click(R.id.btnReload) { loadPlaylist(force = true) }
+        click(R.id.btnCopyTo) { Transfer.showSend(this) }
+        click(R.id.btnCopyFrom) { Transfer.showReceive(this) { loadPlaylist(force = true) } }
+        click(R.id.btnClose) { closeApp() }
+        click(R.id.btnFormat) {
             Prefs.liveFormat = if (Prefs.liveFormat == "ts") "m3u8" else "ts"
-            Toast.makeText(this, "Live format set to ${Prefs.liveFormat.uppercase()}. Reloading…", Toast.LENGTH_SHORT).show()
+            toast("Live format set to ${Prefs.liveFormat.uppercase()}. Reloading…")
             loadPlaylist(force = true)
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (show != null) { if (loaded) skipShow?.complete(Unit) else finish(); return }
-                if (expanded) { setExpanded(false); return }
+                if (page?.back() == true) return
                 when {
-                    grid.hasFocus() && cats.visibility == View.VISIBLE -> focusCats()
-                    grid.hasFocus() || search.hasFocus() || cats.hasFocus() || settingsBox.hasFocus() ->
-                        navs[section ?: Section.LIVE]?.requestFocus()
+                    !topBar.hasFocus() -> topBar.focusActive()
+                    section != Section.HOME && loaded -> { goTo(Section.HOME, focus = false); topBar.focusActive() }
                     else -> finish()
                 }
             }
@@ -193,21 +94,56 @@ class MainActivity : BrowseActivity() {
         if (Prefs.hasPlaylist) loadPlaylist() else openSetup()
     }
 
+    private fun click(id: Int, f: () -> Unit) = findViewById<View>(id).setOnClickListener { f() }
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+
+    private fun add(layout: Int): View = LayoutInflater.from(this).inflate(layout, box, false).also { it.visibility = View.GONE; box.addView(it) }
+
+    private fun make(s: Section): Page = when (s) {
+        Section.HOME -> HomePage(this, add(R.layout.page_home))
+        Section.LIVE -> LivePage(this, add(R.layout.page_live))
+        Section.MOVIES -> VodPage(this, add(R.layout.page_vod), Kind.MOVIE)
+        Section.SERIES -> VodPage(this, add(R.layout.page_vod), Kind.SERIES)
+        Section.FAVS -> GridPage(this, add(R.layout.page_grid), false)
+        Section.SEARCH -> GridPage(this, add(R.layout.page_grid), true)
+        else -> pages[Section.SETTINGS]!!
+    }
+
+    /** Pages whose lists are out of date (new playlist, or something was hidden). */
+    private val stale = HashSet<Section>()
+
+    fun goTo(s: Section, focus: Boolean = true) {
+        if (s == Section.GUIDE) { page?.stop(); startActivity(Intent(this, GuideActivity::class.java)); return }
+        if (section != s) { page?.stop(); page?.view?.show(false) }
+        val isNew = s !in pages
+        val p = pages.getOrPut(s) { make(s) }
+        section = s
+        topBar.active = s
+        p.view.show(true)
+        p.open(stale.remove(s) || isNew)
+        if (focus) p.enter()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val s = intent.getStringExtra("section")?.let { n -> Section.values().firstOrNull { it.name == n } } ?: return
+        if (s == Section.SETTINGS) { topBar.focusActive(); profileMenu() } else if (loaded) goTo(s)
+    }
+
     override fun saverAllowed() = show == null
 
     override fun onResume() {
         super.onResume()
-        if (fromSaver) return   // leave the highlight where it was
-        // refresh favourite stars after returning from the player
-        if (loaded && (section == Section.FAVS || refreshOnResume)) {
-            refreshOnResume = false
-            section?.let { selectSection(it, true) }
-            restoreFocus()
-        } else if (loaded) {
-            // refresh stars in place (keeps the highlight) and go back to what was watched
-            grid.adapter?.let { it.notifyItemRangeChanged(0, it.itemCount) }
-            restoreFocus()
-        }
+        val was = stopped
+        stopped = false
+        if (fromSaver || !loaded || !was) return
+        if (hiddenSeen != Prefs.hiddenChanges) { hiddenSeen = Prefs.hiddenChanges; everythingChanged() } else page?.resume()
+    }
+
+    override fun onStop() {
+        stopped = true
+        page?.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -216,63 +152,125 @@ class MainActivity : BrowseActivity() {
         if (closing) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
+    // ---------------- things the pages ask for ----------------
+
+    fun playLive(list: List<Item>, item: Item) {
+        if (item.url == null) return
+        Repo.lastOpenedKey = item.key
+        val i = list.indexOfFirst { it.key == item.key }
+        Repo.queue = if (i >= 0) list else listOf(item)
+        startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", i.coerceAtLeast(0)))
+    }
+
+    fun openDetail(item: Item) {
+        Repo.lastOpenedKey = item.key
+        startActivity(Intent(this, DetailActivity::class.java).putExtra("key", item.key))
+    }
+
+    /** Carry on where it was left: straight into the movie, or the right episode of a series. */
+    fun resumeItem(item: Item) {
+        Repo.lastOpenedKey = item.key
+        if (item.url != null) {
+            Repo.queue = listOf(item)
+            startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", 0))
+            return
+        }
+        Toast.makeText(this, "Opening ${item.name}…", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val seasons = try { Repo.seriesFull(item).second } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            if (stopped) return@launch
+            if (seasons.isEmpty()) { openDetail(item); return@launch }
+            val (s, e) = Episodes.next(item, seasons)
+            Repo.queue = seasons[s].second
+            Repo.queueSeriesKey = item.key
+            startActivity(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("index", e))
+        }
+    }
+
+    fun openMulti(item: Item?) {
+        startActivity(Intent(this, MultiActivity::class.java).apply { if (item != null) putExtra("add", item.key) })
+    }
+
+    fun toggleFav(item: Item): Boolean {
+        val on = Prefs.toggleFav(item.key)
+        Toast.makeText(this, if (on) "★ Added to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+        return on
+    }
+
+    /** Hold OK on a channel. [done] gets true when the channel was hidden. */
+    fun channelMenu(item: Item, done: (Boolean) -> Unit) {
+        channelDialog(item, fav = { done(false) }, multi = { page?.stop(); openMulti(item) }, hid = { othersStale(); done(true) })
+    }
+
+    fun hideCategory(kind: Kind, name: String) {
+        Prefs.setHidden(kind, Prefs.hidden(kind) + name)
+        toast("Hid \"$name\". Undo in Settings → Choose categories.")
+        othersStale()
+    }
+
+    private fun othersStale() { hiddenSeen = Prefs.hiddenChanges; stale.addAll(pages.keys.filter { it != section }) }
+
+    private fun everythingChanged() {
+        stale.addAll(pages.keys)
+        val s = section ?: return
+        val had = page?.view?.hasFocus() == true
+        goTo(s, focus = had && s != Section.SETTINGS)
+    }
+
+    fun pickOne(title: String, names: List<String>, pick: (Int) -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setItems(names.toTypedArray()) { _, i -> pick(i) }.show()
+    }
+
+    private fun openCategories() = startActivity(Intent(this, CategoriesActivity::class.java))
+
+    private fun closeApp() { closing = true; finishAndRemoveTask() }
+
+    private fun profileMenu() {
+        val update = if (latestRelease != null) "Settings  (app update ready)" else "Settings"
+        val rows = if (loaded) listOf(update, "Choose categories", "Multi-screen", "Close app") else listOf(update, "Close app")
+        AlertDialog.Builder(this).setTitle(R.string.app_name).setItems(rows.toTypedArray()) { _, i ->
+            when (rows[i]) {
+                "Choose categories" -> openCategories()
+                "Multi-screen" -> { page?.stop(); openMulti(null) }
+                "Close app" -> closeApp()
+                else -> goTo(Section.SETTINGS)
+            }
+        }.show()
+    }
+
+    // ---------------- remote ----------------
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // the loading screen covers everything: any button skips it once the app is ready
+        if (show != null && event.keyCode in SHOW_KEYS) {
+            if (loaded && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skipShow?.complete(Unit)
+            return true
+        }
+        val f = focusedView()
+        if (event.action == KeyEvent.ACTION_DOWN && f != null) {
+            val dir = DIRS[event.keyCode]
+            if (dir != null) {
+                onUserInteraction()
+                // typing: left and right move inside the text
+                if (f is android.widget.EditText && (dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT)) return super.dispatchKeyEvent(event)
+                if (page?.view?.contains(f) == true && page!!.key(event.keyCode, f)) return true
+                if (topBar.handleKey(event, f) { page?.enter() }) return true
+                if (stayInList(f, dir)) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun openSetup() = setupLauncher.launch(Intent(this, SetupActivity::class.java))
+
+    // ---------------- loading ----------------
 
     private fun showLoaded() {
         loaded = true
-        selectSection(Section.LIVE, true)
-        navs[Section.LIVE]?.requestFocus()
+        loadFailed = false
+        stale.addAll(pages.keys)
+        goTo(Section.HOME)
         checkForUpdate()
-    }
-
-    private fun checkForUpdate() {
-        lifecycleScope.launch {
-            val rel = Updater.latest() ?: return@launch
-            if (rel.build > Updater.currentBuild(this@MainActivity)) {
-                latestRelease = rel
-                btnUpdate.text = "⬇  Update app  (new version ready)"
-                Toast.makeText(this@MainActivity, "An update for The Watcher is ready.  Go to Settings → Update app.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun updateApp() {
-        lifecycleScope.launch {
-            val current = Updater.currentBuild(this@MainActivity)
-            btnUpdate.isEnabled = false
-            btnUpdate.text = "Checking for updates…"
-            val rel = Updater.latest().also { latestRelease = it }
-            if (rel == null) {
-                btnUpdate.isEnabled = true
-                btnUpdate.text = "Check for app updates"
-                Toast.makeText(this@MainActivity, "Couldn't check for updates. Check the internet connection.", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            if (rel.build <= current) {
-                btnUpdate.isEnabled = true
-                btnUpdate.text = "Check for app updates"
-                Toast.makeText(this@MainActivity, "You already have the newest version.", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            try {
-                val have = downloaded
-                val file = if (have != null && have.first == rel.build && have.second.exists()) have.second
-                    else Updater.download(this@MainActivity, rel.apkUrl) { pct -> btnUpdate.text = "Downloading update…  $pct%" }
-                downloaded = rel.build to file
-                btnUpdate.isEnabled = true
-                btnUpdate.text = "⬇  Install update"
-                if (!Updater.install(this@MainActivity, file)) {
-                    Toast.makeText(this@MainActivity,
-                        "One-time step: allow The Watcher to install apps, then come back and click Install update.\n" +
-                        "Fire TV: Settings → My Fire TV → Developer Options → Install Unknown Apps → The Watcher → On",
-                        Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-                btnUpdate.isEnabled = true
-                btnUpdate.text = "⬇  Update app  (try again)"
-                Toast.makeText(this@MainActivity, "Update download failed: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
     }
 
     private fun startShow(message: String) {
@@ -281,7 +279,7 @@ class MainActivity : BrowseActivity() {
         show = LoadingShow(this).also { v ->
             v.setMessage(message)
             v.setOnClickListener { if (loaded) skipShow?.complete(Unit) }
-            findViewById<android.view.ViewGroup>(android.R.id.content).addView(v)
+            findViewById<ViewGroup>(android.R.id.content).addView(v)
             v.start(lifecycleScope) {
                 withContext(Dispatchers.IO) { LoadingPicks.read(filesDir).ifEmpty { LoadingPicks.choose() } }
             }
@@ -313,7 +311,7 @@ class MainActivity : BrowseActivity() {
                 val ageMs = System.currentTimeMillis() - Repo.loadedAt
                 if (ageMs > 12L * 3600 * 1000) {
                     // refresh quietly in the background
-                    try { Repo.load(); Repo.saveCache(filesDir) } catch (e: Exception) { }
+                    try { Repo.load(); Repo.saveCache(filesDir); stale.addAll(pages.keys) } catch (e: Exception) { }
                 }
                 return@launch
             }
@@ -326,302 +324,84 @@ class MainActivity : BrowseActivity() {
                 LoadingPicks.refresh(applicationContext)
             } catch (e: Exception) {
                 endShow()
-                selectSection(Section.SETTINGS, true)
-                setInfo.text = "Couldn't load your playlist.\n\n${e.message ?: e.javaClass.simpleName}\n\n" + playlistInfo()
-                findViewById<Button>(R.id.btnPlaylist).requestFocus()
-                loaded = false
+                loadFailed = true
+                loadError = e.message ?: e.javaClass.simpleName
+                goTo(Section.SETTINGS)
             }
         }
     }
 
-    private fun selectSection(s: Section, force: Boolean = false) {
-        if (s == section && !force) return
-        section = s
-        if (s == Section.SEARCH || s == Section.SETTINGS) rebuilding = false   // no category list here to wait for
-        if (expanded) { expanded = false; navPanel.visibility = View.VISIBLE }
-        for ((k, v) in navs) v.isSelected = k == s
-        epg.visibility = View.GONE
-        settingsBox.visibility = if (s == Section.SETTINGS) View.VISIBLE else View.GONE
-        contentBox.visibility = if (s == Section.SETTINGS) View.INVISIBLE else View.VISIBLE
-        search.visibility = if (s == Section.SEARCH) View.VISIBLE else View.GONE
-        cats.visibility = if (s == Section.SEARCH || s == Section.SETTINGS) View.GONE else View.VISIBLE
-        when (s) {
-            Section.LIVE -> setCats(Repo.visible(Repo.live))
-            Section.MOVIES -> setCats(Repo.visible(Repo.movies))
-            Section.SERIES -> setCats(Repo.visible(Repo.series))
-            Section.FAVS -> setFavCats()
-            Section.SEARCH -> doSearch(search.text.toString().trim())
-            Section.SETTINGS -> updateSettings()
-        }
-    }
-
-    /** Replace the category list. If the highlight was in it, put it back on [sel] once the new rows exist. */
-    private fun setCatList(list: List<Pair<String, Int>>, sel: Int) {
-        val hadFocus = cats.hasFocus()
-        if (hadFocus) rebuilding = true
-        catAdapter.set(list, sel)
-        if (!hadFocus) return
-        cats.scrollToPosition(sel)
-        cats.doOnNextLayout {
-            cats.post {
-                val row = cats.layoutManager?.findViewByPosition(sel)
-                if (row != null) row.requestFocus() else section?.let { navs[it]?.requestFocus() }
-                rebuilding = false
-            }
-        }
-    }
-
-    private fun setCats(list: List<Item>, select: Int = 0) {
-        sourceList = list
-        val groups = listOf("All" to list.size) + Repo.groups(list)
-        val sel = select.coerceIn(0, groups.size - 1)
-        setCatList(if (list.isEmpty()) emptyList() else groups, sel)
-        showCategory(sel)
-    }
-
-    private fun setFavCats() {
-        val favs = Prefs.favorites()
-        val recent = Prefs.recent().mapNotNull { Repo.byKey(it) }
-        val names = listOf("Recently watched", "Favorite channels", "Favorite movies", "Favorite series")
-        favLists = listOf(
-            recent,
-            Repo.live.filter { it.key in favs },
-            Repo.movies.filter { it.key in favs },
-            Repo.series.filter { it.key in favs }
-        )
-        setCatList(names.zip(favLists.map { it.size }), 0)
-        showCategory(0)
-    }
-
-    private fun showCategory(i: Int) {
-        if (section == Section.FAVS) {
-            val name = catAdapter.cats.getOrNull(i)?.first ?: return
-            showItems(name, favLists.getOrElse(i) { emptyList() })
-            return
-        }
-        if (sourceList.isEmpty()) {
-            showItems(if (section == Section.LIVE) "No live channels" else "Nothing here", emptyList())
-            return
-        }
-        val name = catAdapter.cats.getOrNull(i)?.first ?: return
-        showItems(name, if (i == 0) sourceList else sourceList.filter { it.group == name })
-    }
-
-    private fun showItems(title: String, items: List<Item>) {
-        shown = items
-        header.text = if (items.isEmpty()) "$title  ·  empty" else "$title  ·  ${NumberFormat.getInstance().format(items.size)}"
-        epg.visibility = View.GONE
-        val rows = items.isEmpty() || items.count { it.kind == Kind.LIVE } * 2 >= items.size
-        val adapter = if (rows) rowAdapter else posterAdapter
-        val span = spanFor(rows)
-        val lm = grid.layoutManager
-        if (grid.adapter !== adapter || lm !is GridLayoutManager || lm.spanCount != span) {
-            grid.layoutManager = GridLayoutManager(this, span)
-            grid.adapter = adapter
-        }
-        adapter.items = items
-        grid.scrollToPosition(0)
-    }
-
-    private fun doSearch(q: String) {
-        if (section != Section.SEARCH) return
-        if (q.length < 2) { showItems("Type at least 2 letters", emptyList()); return }
-        searchJob?.cancel()
-        searchJob = lifecycleScope.launch {
-            val results = withContext(Dispatchers.Default) {
-                (Repo.live.asSequence() + Repo.movies.asSequence() + Repo.series.asSequence())
-                    .filter { it.name.contains(q, ignoreCase = true) && !Prefs.isHidden(it) }
-                    .take(500).toList()
-            }
-            showItems("Results for \"$q\"", results)
-        }
-    }
-
-    private fun spanFor(rows: Boolean) = if (rows) (if (expanded) 3 else 2) else (if (expanded) 6 else 4)
-
-    private fun isInGrid(v: View): Boolean {
-        var p: Any? = v
-        while (p is View) { if (p === grid) return true; p = p.parent }
-        return false
-    }
-
-    /** Full-screen grid (menus hidden) or normal layout. */
-    private fun setExpanded(on: Boolean) {
-        if (expanded == on) return
-        expanded = on
-        navPanel.visibility = if (on) View.GONE else View.VISIBLE
-        val showCats = !on && section != Section.SEARCH && section != Section.SETTINGS
-        cats.visibility = if (showCats) View.VISIBLE else View.GONE
-        val lm = grid.layoutManager as? GridLayoutManager
-        if (lm != null) {
-            val focused = grid.focusedChild?.let { grid.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
-            lm.spanCount = spanFor(grid.adapter === rowAdapter)
-            if (focused != RecyclerView.NO_POSITION) grid.post { lm.scrollToPosition(focused) }
-        }
-        if (!on) {
-            if (section == Section.SEARCH) search.requestFocus() else focusCats()
-        }
-    }
-
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        // the loading screen covers everything: any button skips it once the app is ready
-        if (show != null && event.keyCode in SHOW_KEYS) {
-            if (loaded && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) skipShow?.complete(Unit)
-            return true
-        }
-        // Left on the first column brings the menus back
-        if (expanded && event.action == android.view.KeyEvent.ACTION_DOWN &&
-            event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
-            val child = grid.focusedChild
-            val lm = grid.layoutManager as? GridLayoutManager
-            if (child != null && lm != null) {
-                val pos = grid.getChildAdapterPosition(child)
-                if (pos != RecyclerView.NO_POSITION && pos % lm.spanCount == 0) { setExpanded(false); return true }
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    /** Put the highlight back on the last channel / movie opened. */
-    private fun restoreFocus() {
-        val key = Repo.lastOpenedKey ?: return
-        val pos = shown.indexOfFirst { it.key == key }
-        if (pos < 0) return
-        grid.scrollToPosition(pos)
-        grid.post {
-            val v = grid.layoutManager?.findViewByPosition(pos)
-            if (v != null) v.requestFocus()
-            else grid.post { grid.layoutManager?.findViewByPosition(pos)?.requestFocus() }
-        }
-    }
-
-    private fun onItemClick(pos: Int) {
-        val item = shown.getOrNull(pos) ?: return
-        Repo.lastOpenedKey = item.key
-        if (item.kind != Kind.LIVE && Repo.byKey(item.key) != null) {
-            startActivity(Intent(this, DetailActivity::class.java).putExtra("key", item.key))
-            return
-        }
-        if (item.url == null) return
-        val queue = if (item.kind == Kind.LIVE) shown.filter { it.kind == Kind.LIVE }
-                    else shown.filter { it.kind != Kind.LIVE && it.url != null }
-        Repo.queue = queue
-        startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", queue.indexOf(item).coerceAtLeast(0)))
-    }
-
-    private fun onItemLong(pos: Int) {
-        val item = shown.getOrNull(pos) ?: return
-        if (item.kind != Kind.LIVE || section == Section.FAVS) { toggleFavAt(pos, item); return }
-        val favLabel = if (Prefs.isFav(item.key)) "Remove from Favorites" else "★ Add to Favorites"
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(item.name)
-            .setItems(arrayOf(favLabel, "Watch in multi-screen", "Hide this channel")) { _, which ->
-                if (which == 0) toggleFavAt(pos, item)
-                else if (which == 1) startActivity(Intent(this, MultiActivity::class.java).putExtra("add", item.key))
-                else {
-                    Prefs.hideChannel(item.key)
-                    Toast.makeText(this, "Hid \"${item.name}\". Undo in Settings → Choose categories.", Toast.LENGTH_LONG).show()
-                    sourceList = sourceList.filter { it.key != item.key }
-                    shown = shown.filterIndexed { i, _ -> i != pos }
-                    (grid.adapter as? ItemAdapter)?.let { a -> a.items = shown }
-                    header.text = header.text.toString().substringBeforeLast("·").trimEnd() + "  ·  ${NumberFormat.getInstance().format(shown.size)}"
-                    val next = pos.coerceAtMost(shown.size - 1)
-                    if (next >= 0) grid.post { grid.scrollToPosition(next); grid.post { grid.layoutManager?.findViewByPosition(next)?.requestFocus() } }
-                }
-            }
-            .show()
-    }
-
-    private fun toggleFavAt(pos: Int, item: Item) {
-        val added = Prefs.toggleFav(item.key)
-        Toast.makeText(this, if (added) "★ Added to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
-        grid.adapter?.notifyItemChanged(pos)
-    }
-
-    private fun onItemFocus(pos: Int) {
-        val item = shown.getOrNull(pos) ?: return
-        epgJob?.cancel()
-        if (item.kind != Kind.LIVE || !Repo.hasGuide) { epg.visibility = View.GONE; return }
-        epgJob = lifecycleScope.launch {
-            delay(450)
-            val list = Repo.epg(item).take(2)
-            if (list.isEmpty()) { epg.visibility = View.GONE; return@launch }
-            epg.text = list.mapIndexed { i, e ->
-                val label = if (i == 0) "NOW" else "NEXT"
-                val t = if (e.start > 0) "${time.format(Date(e.start * 1000))} – ${time.format(Date(e.end * 1000))}" else ""
-                "$label   $t   ${e.title}"
-            }.joinToString("\n")
-            epg.visibility = View.VISIBLE
-        }
-    }
-
-    private fun hideCategory(i: Int) {
-        val kind = when (section) {
-            Section.LIVE -> Kind.LIVE; Section.MOVIES -> Kind.MOVIE; Section.SERIES -> Kind.SERIES
-            else -> return
-        }
-        if (i == 0) {
-            Toast.makeText(this, "To hide many at once, go to Settings → Choose categories", Toast.LENGTH_LONG).show()
-            return
-        }
-        val name = catAdapter.cats.getOrNull(i)?.first ?: return
-        Prefs.toggleHidden(kind, name)
-        Toast.makeText(this, "Hid \"$name\". Undo in Settings → Choose categories.", Toast.LENGTH_LONG).show()
-        catJob?.cancel()
-        // stay in the same spot: the next category moves up into it
-        setCats(Repo.visible(when (kind) { Kind.LIVE -> Repo.live; Kind.MOVIE -> Repo.movies; Kind.SERIES -> Repo.series }), i)
-    }
+    // ---------------- settings ----------------
 
     private fun playlistInfo(): String {
         return if (Prefs.mode == "xtream") "Playlist: Xtream login\nServer: ${Prefs.server}\nUser: ${Prefs.user}"
-        else "Playlist: M3U link\n${Prefs.m3uUrl}"
+        else "Playlist: M3U link\n${android.net.Uri.parse(Prefs.m3uUrl).host ?: ""}"   // the full link can hold the password
     }
 
-    private fun updateSettings() {
-        val nf = NumberFormat.getInstance()
-        setInfo.text = playlistInfo() +
-            "\n\n${nf.format(Repo.live.size)} channels  ·  ${nf.format(Repo.movies.size)} movies  ·  ${nf.format(Repo.series.size)} series" +
-            "\n\nVersion ${packageManager.getPackageInfo(packageName, 0).versionName}"
-        btnFormat.visibility = if (Repo.isXtream) View.VISIBLE else View.GONE
-        btnFormat.text = "Live stream format: ${Prefs.liveFormat.uppercase()}  (switch if channels won't play)"
-    }
-
-    private fun moveRightFromNav() {
-        when (section) {
-            Section.SEARCH -> search.requestFocus()
-            Section.SETTINGS -> findViewById<Button>(R.id.btnPlaylist).requestFocus()
-            else -> focusCats()
+    fun updateSettings() {
+        val counts = "${num(Repo.live.size)} channels  ·  ${num(Repo.movies.size)} movies  ·  ${num(Repo.series.size)} series"
+        findViewById<TextView>(R.id.setInfo).text =
+            (if (loadFailed) "Couldn't load your playlist.\n$loadError\n\n" else "") + playlistInfo() +
+            (if (loadFailed) "" else "\n\n$counts") + "\n\nVersion ${packageManager.getPackageInfo(packageName, 0).versionName}"
+        findViewById<Button>(R.id.btnReload).text = if (loadFailed) "Try again" else "Reload playlist"
+        findViewById<Button>(R.id.btnFormat).apply {
+            show(Repo.isXtream)
+            text = "Live stream format: ${Prefs.liveFormat.uppercase()}  (switch if channels won't play)"
         }
     }
 
-    private fun focusCats() {
-        // rows about to be replaced can't hold the highlight: wait for the new ones
-        if (cats.hasPendingAdapterUpdates()) {
-            rebuilding = true
-            cats.doOnNextLayout { cats.post { rebuilding = false; focusCats() } }
-            return
-        }
-        val lm = cats.layoutManager as LinearLayoutManager
-        val v = lm.findViewByPosition(catAdapter.selected)
-        if (v != null) v.requestFocus() else {
-            cats.scrollToPosition(catAdapter.selected)
-            cats.post { lm.findViewByPosition(catAdapter.selected)?.requestFocus() ?: cats.requestFocus() }
+    private fun checkForUpdate() {
+        lifecycleScope.launch {
+            val rel = Updater.latest() ?: return@launch
+            if (rel.build > Updater.currentBuild(this@MainActivity)) {
+                latestRelease = rel
+                btnUpdate.text = "Update app  (new version ready)"
+                toast("An update for The Watcher is ready.  Go to Settings → Update app.")
+            }
         }
     }
 
-    private fun focusGrid() {
-        grid.post { grid.layoutManager?.findViewByPosition(0)?.requestFocus() ?: grid.requestFocus() }
+    private fun updateApp() {
+        lifecycleScope.launch {
+            val current = Updater.currentBuild(this@MainActivity)
+            // stays enabled so the highlight isn't lost; a second press just checks again
+            btnUpdate.text = "Checking for updates…"
+            val rel = Updater.latest()
+            if (rel == null) {
+                btnUpdate.text = "Check for app updates"
+                toast("Couldn't check for updates. Check the internet connection.")
+                return@launch
+            }
+            if (rel.build <= current) {
+                btnUpdate.text = "Check for app updates"
+                toast("You already have the newest version.")
+                return@launch
+            }
+            latestRelease = rel
+            btnUpdate.isClickable = false
+            try {
+                val have = downloaded
+                val file = if (have != null && have.first == rel.build && have.second.exists()) have.second
+                    else Updater.download(this@MainActivity, rel.apkUrl) { pct -> btnUpdate.text = "Downloading update…  $pct%" }
+                downloaded = rel.build to file
+                btnUpdate.text = "Install update"
+                if (!Updater.install(this@MainActivity, file)) {
+                    toast("One-time step: allow The Watcher to install apps, then come back and click Install update.\n" +
+                        "Fire TV: Settings → My Fire TV → Developer Options → Install Unknown Apps → The Watcher → On")
+                }
+            } catch (e: Exception) {
+                btnUpdate.text = "Update app  (try again)"
+                toast("Update download failed: ${e.message}")
+            } finally { btnUpdate.isClickable = true }
+        }
     }
 
     companion object {
         /** How long the loading screen stays up when the app was ready sooner. */
         private const val SHOW_MS = 9000L
-        private val SHOW_KEYS = setOf(
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
-            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MENU,
-            android.view.KeyEvent.KEYCODE_SPACE, android.view.KeyEvent.KEYCODE_BUTTON_A
+        private val SHOW_KEYS = DIRS.keys + setOf(
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A
         )
     }
 }

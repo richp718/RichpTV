@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="185dp" android:layout_margin="3dp" android:clickable="true" android:focusable="true" android:foreground="@drawable/ring">
+    <com.richpproductions.tv.RoundBox android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="1dp">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="match_parent" android:ellipsize="end" android:gravity="center" android:maxLines="5" android:padding="10dp" android:textSize="14sp" android:textStyle="bold" />
+        <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
+        <FrameLayout android:id="@+id/star" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="top|end" android:layout_margin="7dp" android:background="@drawable/check_badge" android:visibility="gone">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:padding="4dp" android:src="@drawable/ic_star" app:tint="@color/ink" />
+        </FrameLayout>
+    </com.richpproductions.tv.RoundBox>
+</FrameLayout>

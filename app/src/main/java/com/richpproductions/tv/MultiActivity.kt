@@ -181,7 +181,7 @@ class MultiActivity : AppCompatActivity() {
         val search = d.findViewById<EditText>(R.id.pickSearch)
         var job: Job? = null
         lateinit var chans: ItemAdapter
-        chans = ItemAdapter(true, onClick = { i ->
+        chans = ItemAdapter(onClick = { i ->
             chans.items.getOrNull(i)?.let { item ->
                 t.stop()
                 t.item = item

@@ -70,7 +70,6 @@ class CatAdapter(
 }
 
 class ItemAdapter(
-    private val rows: Boolean,
     private val onClick: (Int) -> Unit,
     private val onLong: (Int) -> Unit,
     private val onFocus: (Int) -> Unit
@@ -89,7 +88,7 @@ class ItemAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context)
-            .inflate(if (rows) R.layout.item_channel else R.layout.item_poster, parent, false)
+            .inflate(R.layout.item_channel, parent, false)
         val h = VH(v)
         v.setOnClickListener {
             val p = h.bindingAdapterPosition
@@ -101,7 +100,7 @@ class ItemAdapter(
             true
         }
         v.setOnFocusChangeListener { view, f ->
-            val s = if (f) (if (rows) 1.03f else 1.07f) else 1f
+            val s = if (f) 1.03f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(120).start()
             view.elevation = if (f) 12f else 0f
             val p = h.bindingAdapterPosition

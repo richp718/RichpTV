@@ -18,10 +18,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 
 @OptIn(UnstableApi::class)
@@ -71,19 +68,14 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (queue.isEmpty()) return
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(Repo.UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(20000)
-        val p = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
-            .build()
+        // the preview may already be playing this channel: carry on with it instead of loading it again
+        val running = Players.take(current?.key)
+        val p = running?.player ?: Players.build(this)
         p.addListener(listener)
         p.playWhenReady = true
         playerView.player = p
         player = p
-        play(index)
+        play(index, running?.attempt)
         if (info.visibility == View.VISIBLE) handler.post(infoTick)
     }
 
@@ -104,16 +96,17 @@ class PlayerActivity : AppCompatActivity() {
         if (player?.playbackState != Player.STATE_READY) tryNext("No picture after 12 seconds")
     }
 
-    private fun play(i: Int) {
+    /** [runningAttempt]: the stream is already playing with that address, so don't open it again. */
+    private fun play(i: Int, runningAttempt: Int? = null) {
         val item = queue.getOrNull(i) ?: return
         if (item.url == null) return
         index = i
-        Repo.queueSeriesKey?.let { Prefs.setLastEpisode(it, item.key); Prefs.addRecent(it) } ?: Prefs.addRecent(item.key)
+        Repo.queueSeriesKey?.let { Prefs.setLastEpisode(it, item.key); Prefs.setLastCode(it, item.epCode); Prefs.addRecent(it) } ?: Prefs.addRecent(item.key)
         if (item.kind == Kind.LIVE) Repo.lastOpenedKey = item.key
         candidates = Repo.streamCandidates(item)
-        attempt = 0
+        attempt = runningAttempt ?: 0
         resumeAt = if (item.kind != Kind.LIVE) Prefs.position(item.key) else 0L
-        startAttempt()
+        if (runningAttempt == null || player?.playbackState == Player.STATE_IDLE) startAttempt()
         val extra = if (item.kind == Kind.LIVE) "\nChannel ${i + 1} of ${queue.size}   ·   ▲▼ to change"
                     else if (resumeAt > 0) "\nResuming where you left off" else ""
         showOverlay(item.name + extra)
@@ -173,7 +166,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
             if (state == Player.STATE_ENDED && !isLive) {
-                current?.let { Prefs.savePosition(it.key, 0) }
+                current?.let { Prefs.setWatched(it.key) }
                 if (index + 1 < queue.size) play(index + 1) else finish()
             }
         }
@@ -227,8 +220,8 @@ class PlayerActivity : AppCompatActivity() {
         if (item.kind == Kind.LIVE) return
         val pos = p.currentPosition
         val dur = p.duration
-        if (dur > 0 && pos > dur - 90_000) Prefs.savePosition(item.key, 0)
-        else if (pos > 30_000) Prefs.savePosition(item.key, pos)
+        if (dur > 0 && pos > dur - 90_000) Prefs.setWatched(item.key)
+        else if (pos > 30_000) Prefs.saveProgress(item.key, pos, dur.coerceAtLeast(0))
     }
 
     private fun zap(delta: Int) {

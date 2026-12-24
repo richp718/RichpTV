@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingTop="12dp">
+    <TextView android:id="@+id/pageTitle" style="@style/H1" android:layout_marginStart="31dp" android:layout_marginBottom="8dp" android:text="Favorites" android:textSize="28sp" />
+    <EditText android:id="@+id/search" style="@style/Field" android:layout_marginStart="30dp" android:layout_marginEnd="30dp" android:layout_marginTop="0dp" android:layout_marginBottom="8dp" android:hint="Search channels, movies and series" android:imeOptions="actionSearch" android:inputType="text" />
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/chips" android:layout_width="match_parent" android:layout_height="38dp" android:clipToPadding="false" android:paddingStart="26dp" android:paddingEnd="24dp"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="8dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingStart="26dp" android:paddingEnd="26dp" android:paddingBottom="16dp"/>
+        <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="40dp" android:textColor="@color/muted" android:textSize="17sp" android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

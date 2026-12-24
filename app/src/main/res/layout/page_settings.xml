@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView
+            xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+            android:id="@+id/settingsBox"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="26dp" android:paddingEnd="30dp" android:paddingTop="16dp" android:paddingBottom="30dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Settings"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/setInfo"
+                    android:layout_marginStart="4dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="16sp" />
+
+                <Button android:id="@+id/btnUpdate" style="@style/Btn" android:text="Check for app updates" />
+                <Button android:id="@+id/btnPlaylist" style="@style/Btn" android:text="Change playlist" />
+                <Button android:id="@+id/btnCats" style="@style/Btn" android:text="Choose categories (hide countries)" />
+                <Button android:id="@+id/btnReload" style="@style/Btn" android:text="Reload playlist" />
+                <Button android:id="@+id/btnFormat" style="@style/Btn" android:text="Live stream format" />
+                <Button android:id="@+id/btnCopyTo" style="@style/Btn" android:text="Copy to another TV" />
+                <Button android:id="@+id/btnCopyFrom" style="@style/Btn" android:text="Copy from another TV" />
+                <Button android:id="@+id/btnClose" style="@style/Btn" android:text="Close app" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:text="Tips: hold OK on any channel to add it to Favorites. Hold OK on a category to hide it. In Live TV, press OK once to preview a channel and again for full screen. While watching live TV, press Up / Down to change channels."
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </ScrollView>

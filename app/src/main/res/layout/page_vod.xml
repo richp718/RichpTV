@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent">
+    <com.richpproductions.tv.HeroArt android:id="@+id/heroArt" android:layout_width="670dp" android:layout_height="236dp" android:layout_gravity="end" />
+    <LinearLayout android:layout_width="460dp" android:layout_height="206dp" android:layout_marginStart="26dp" android:gravity="bottom" android:orientation="vertical">
+        <TextView android:id="@+id/vodTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginBottom="4dp" android:textColor="@color/accent2" android:textSize="12.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/heroTitle" style="@style/H1" android:layout_marginStart="5dp" android:textSize="32sp" />
+        <TextView android:id="@+id/heroMeta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="5dp" android:ellipsize="end" android:maxLines="1" android:textSize="13.5sp" />
+        <TextView android:id="@+id/heroPlot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="5dp" android:ellipsize="end" android:maxLines="2" android:textColor="#DDE5F0" android:textSize="13.5sp" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+            <Button android:id="@+id/heroPlay" style="@style/Btn.Primary" android:text="Play" app:drawableStartCompat="@drawable/ic_play" />
+            <Button android:id="@+id/heroFav" style="@style/Btn" android:text="My list" app:drawableStartCompat="@drawable/ic_plus" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginStart="26dp" android:layout_marginTop="215dp">
+        <Button android:id="@+id/btnBrowse" style="@style/Btn" android:layout_height="38dp" android:layout_marginTop="0dp" android:layout_marginEnd="0dp" android:drawablePadding="4dp" android:paddingStart="16dp" android:paddingEnd="12dp" android:text="Categories" android:textSize="13.5sp" app:drawableEndCompat="@drawable/ic_down" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/chips" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:clipToPadding="false" android:paddingEnd="24dp" />
+    </LinearLayout>
+    <TextView android:id="@+id/gridTitle" style="@style/RowTitle" android:layout_marginStart="31dp" android:layout_marginTop="261dp" />
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:layout_marginTop="289dp" android:paddingStart="26dp" android:paddingEnd="26dp" android:paddingBottom="16dp"/>
+</FrameLayout>

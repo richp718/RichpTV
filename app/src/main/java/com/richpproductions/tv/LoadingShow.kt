@@ -38,7 +38,7 @@ object LoadingPicks {
     /** These are downloaded ahead so the next start has them right away. */
     private const val READY = 6
     /** Friends and family see this screen, so adult categories never show on it. */
-    private val ADULT = Regex("adult|xxx|porn|erotic|18\\s*\\+|\\+\\s*18", RegexOption.IGNORE_CASE)
+    val ADULT = Regex("adult|xxx|porn|erotic|18\\s*\\+|\\+\\s*18", RegexOption.IGNORE_CASE)
 
     private fun file(dir: File) = File(dir, "loading_picks.json")
 
@@ -89,22 +89,22 @@ class LoadingShow(context: Context, private val saver: Boolean = false) : FrameL
     private var count = 0
 
     init {
-        setBackgroundColor(Color.parseColor("#05070C"))
+        setBackgroundColor(Color.parseColor("#040D1D"))
         isClickable = true
         keepScreenOn = true
         addView(slides, LayoutParams(-1, -1))
         // darker at the bottom so the words are easy to read
         addView(View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.parseColor("#E605070C"), Color.TRANSPARENT))
+                intArrayOf(Color.parseColor("#E6040D1D"), Color.TRANSPARENT))
         }, LayoutParams(-1, dp(190), Gravity.BOTTOM))
 
-        opening = wordmark(22f, 64f).also { addView(it, LayoutParams(-2, -2, Gravity.CENTER)) }
-        corner = wordmark(11f, 30f).also {
+        opening = wordmark(330).also { addView(it, LayoutParams(-2, -2, Gravity.CENTER)) }
+        corner = wordmark(150).also {
             it.alpha = 0f
             addView(it, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(48), 0, 0, dp(32)) })
         }
-        message = TextView(context).apply {
+        message = androidx.appcompat.widget.AppCompatTextView(context).apply {
             setTextColor(Color.parseColor("#C8D0DC"))
             textSize = 15f
             gravity = Gravity.END
@@ -114,17 +114,13 @@ class LoadingShow(context: Context, private val saver: Boolean = false) : FrameL
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun wordmark(small: Float, big: Float) = LinearLayout(context).apply {
+    /** The eye over THE WATCHER. */
+    private fun wordmark(width: Int) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        addView(TextView(context).apply {
-            text = "THE"; gravity = Gravity.CENTER; textSize = small; letterSpacing = 0.5f
-            setTextColor(Color.parseColor("#22D3EE")); typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
-        addView(TextView(context).apply {
-            text = "WATCHER"; gravity = Gravity.CENTER; textSize = big; letterSpacing = 0.06f; includeFontPadding = false
-            setTextColor(Color.WHITE); typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
+        addView(ImageView(context).apply { setImageResource(R.drawable.ic_mark) }, LinearLayout.LayoutParams(dp(width * 54 / 100), dp(width * 31 / 100)))
+        addView(ImageView(context).apply { setImageResource(R.drawable.wordmark) },
+            LinearLayout.LayoutParams(dp(width), dp(width * 9 / 100)).apply { topMargin = dp(width * 7 / 100) })
     }
 
     fun setMessage(text: String) { message.text = text }
@@ -178,7 +174,7 @@ class LoadingShow(context: Context, private val saver: Boolean = false) : FrameL
         slide.addView(img, LayoutParams(pw, ph, Gravity.CENTER_VERTICAL or (if (right) Gravity.END else Gravity.START)).apply {
             val m = (w * 0.12f).toInt(); setMargins(m, 0, m, (h * 0.10f).toInt())
         })
-        val title = TextView(context).apply {
+        val title = androidx.appcompat.widget.AppCompatTextView(context).apply {
             text = pick.name; textSize = 34f; maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = android.graphics.Typeface.DEFAULT_BOLD

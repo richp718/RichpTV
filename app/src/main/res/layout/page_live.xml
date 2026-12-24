@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+    <LinearLayout android:layout_width="187dp" android:layout_height="match_parent" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView style="@style/RowTitle" android:layout_marginStart="11dp" android:layout_marginTop="15dp" android:layout_marginBottom="8dp" android:text="Categories" android:textSize="19sp" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/cats" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingBottom="16dp"/>
+    </LinearLayout>
+    <View android:layout_width="1dp" android:layout_height="match_parent" android:layout_marginStart="4dp" android:layout_marginTop="16dp" android:layout_marginBottom="20dp" android:layout_marginEnd="7dp" android:background="@color/line" />
+    <FrameLayout android:layout_width="228dp" android:layout_height="match_parent">
+        <TextView android:id="@+id/catTitle" style="@style/RowTitle" android:layout_marginStart="6dp" android:layout_marginTop="15dp" android:ellipsize="end" android:maxLines="1" android:textSize="19sp" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/channels" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:layout_marginTop="46dp" android:paddingBottom="16dp"/>
+        <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="70dp" android:gravity="center" android:padding="12dp" android:text="No channels here yet" android:textColor="@color/muted" android:textSize="15sp" android:visibility="gone" />
+    </FrameLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="9dp" android:layout_marginEnd="14dp" android:orientation="vertical">
+        <FrameLayout android:layout_width="match_parent" android:layout_height="280dp" android:layout_marginTop="12dp" android:background="@drawable/prog_bg">
+            <androidx.media3.ui.PlayerView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="1dp" android:descendantFocusability="blocksDescendants" android:focusable="false" app:use_controller="false" app:show_buffering="always" app:shutter_background_color="@color/card" />
+            <ImageView android:id="@+id/previewLogo" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginStart="120dp" android:layout_marginEnd="120dp" android:layout_marginTop="30dp" android:layout_marginBottom="90dp" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/previewHint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="bottom|center_horizontal" android:padding="18dp" android:textColor="@color/muted" android:textSize="15sp" />
+            <TextView android:id="@+id/previewName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|start" android:layout_margin="8dp" android:background="@drawable/overlay_bg" android:ellipsize="end" android:maxLines="1" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:textSize="12sp" android:visibility="gone" />
+            <LinearLayout android:id="@+id/liveBadge" android:layout_width="wrap_content" android:layout_height="22dp" android:layout_gravity="top|end" android:layout_margin="11dp" android:background="@drawable/live_badge" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:visibility="gone">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="●  LIVE" android:textSize="12sp" android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+        <TextView android:id="@+id/liveTitle" style="@style/H1" android:layout_marginStart="6dp" android:layout_marginTop="10dp" android:maxLines="1" android:textSize="25sp" />
+        <TextView android:id="@+id/liveTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="4dp" android:ellipsize="end" android:maxLines="1" android:textColor="#DDE5F0" android:textSize="14.5sp" />
+        <ProgressBar android:id="@+id/liveBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_marginTop="8dp" android:max="100" android:progressDrawable="@drawable/progress" />
+        <TextView android:id="@+id/liveNext" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="8dp" android:ellipsize="end" android:maxLines="1" android:textSize="14.5sp" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+            <Button android:id="@+id/btnFull" style="@style/Btn" android:text="Full screen" app:drawableStartCompat="@drawable/ic_full" />
+            <Button android:id="@+id/btnFav" style="@style/Btn" android:text="Favorite" app:drawableStartCompat="@drawable/ic_plus" />
+            <Button android:id="@+id/btnMulti" style="@style/Btn" android:text="Multi-screen" app:drawableStartCompat="@drawable/ic_multi" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

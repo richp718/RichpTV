@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent">
+    <com.richpproductions.tv.HeroArt android:id="@+id/heroArt" android:layout_width="690dp" android:layout_height="252dp" android:layout_gravity="end" />
+    <LinearLayout android:layout_width="450dp" android:layout_height="212dp" android:layout_marginStart="26dp" android:gravity="bottom" android:orientation="vertical">
+        <LinearLayout android:id="@+id/heroLive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginBottom="6dp" android:gravity="center_vertical">
+            <ImageView android:layout_width="11dp" android:layout_height="11dp" android:src="@drawable/dot_live" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="7dp" android:text="LIVE NOW" android:textSize="13.5sp" android:textStyle="bold" />
+        </LinearLayout>
+        <TextView android:id="@+id/heroTitle" style="@style/H1" android:layout_marginStart="5dp" />
+        <TextView android:id="@+id/heroMeta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="7dp" android:ellipsize="end" android:maxLines="1" android:textColor="@color/muted" android:textSize="15sp" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+            <Button android:id="@+id/heroPlay" style="@style/Btn.Primary" android:text="Watch live" app:drawableStartCompat="@drawable/ic_play" />
+            <Button android:id="@+id/heroFav" style="@style/Btn" android:text="Favorite" app:drawableStartCompat="@drawable/ic_plus" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="226dp" android:orientation="vertical">
+        <TextView android:id="@+id/resumeTitle" style="@style/RowTitle" android:layout_marginStart="31dp" android:layout_marginBottom="7dp" android:text="Continue watching" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/resumeRow" android:layout_width="match_parent" android:layout_height="119dp" android:clipToPadding="false" android:paddingStart="28dp" android:paddingEnd="20dp"/>
+        <TextView android:id="@+id/channelTitle" style="@style/RowTitle" android:layout_marginStart="31dp" android:layout_marginTop="13dp" android:layout_marginBottom="7dp" android:text="Live channels" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/channelRow" android:layout_width="match_parent" android:layout_height="62dp" android:clipToPadding="false" android:paddingStart="28dp" android:paddingEnd="20dp"/>
+    </LinearLayout>
+</FrameLayout>

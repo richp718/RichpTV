@@ -17,6 +17,11 @@ import kotlinx.coroutines.withContext
 
 /** Screens for browsing. After [IDLE_MS] without a button press the poster screen saver comes up. */
 abstract class BrowseActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        fitScreen(base)?.let { applyOverrideConfiguration(it) }
+    }
+
     private val idle = Handler(Looper.getMainLooper())
     private val idleCheck = Runnable { onIdle() }
     private var saverStarted = false

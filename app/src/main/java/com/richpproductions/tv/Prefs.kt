@@ -43,7 +43,12 @@ object Prefs {
     fun hidden(kind: Kind): Set<String> =
         hiddenCache.getOrPut(kind) { (sp.getStringSet("hid_" + kind.name, emptySet()) ?: emptySet()).toMutableSet() }
 
+    /** Goes up every time something is hidden or shown, so other screens know to redraw. */
+    var hiddenChanges = 0
+        private set
+
     fun setHidden(kind: Kind, groups: Set<String>) {
+        hiddenChanges++
         hiddenCache[kind] = groups.toMutableSet()
         sp.edit().putStringSet("hid_" + kind.name, HashSet(groups)).apply()
     }
@@ -64,6 +69,7 @@ object Prefs {
         hidChCache ?: (sp.getStringSet("hid_channels", emptySet()) ?: emptySet()).toMutableSet().also { hidChCache = it }
 
     fun setHiddenChannels(keys: Set<String>) {
+        hiddenChanges++
         hidChCache = keys.toMutableSet()
         sp.edit().putStringSet("hid_channels", HashSet(keys)).apply()
     }
@@ -144,6 +150,21 @@ object Prefs {
 
     fun position(key: String): Long = sp.getLong("pos_" + key.hashCode(), 0L)
     fun savePosition(key: String, pos: Long) = sp.edit().putLong("pos_" + key.hashCode(), pos).apply()
+
+    /** Length of a movie or episode, saved with the watch spot so "time left" can be shown. */
+    fun duration(key: String): Long = sp.getLong("dur_" + key.hashCode(), 0L)
+    fun watched(key: String): Boolean = sp.getBoolean("done_" + key.hashCode(), false)
+    fun saveProgress(key: String, pos: Long, dur: Long) =
+        sp.edit().putLong("pos_" + key.hashCode(), pos).putLong("dur_" + key.hashCode(), dur).apply()
+    fun setWatched(key: String) = sp.edit().putBoolean("done_" + key.hashCode(), true).putLong("pos_" + key.hashCode(), 0L).apply()
+    /** 0–100, or null when unknown. */
+    fun percent(key: String): Int? {
+        val d = duration(key)
+        return if (d <= 0) null else (position(key) * 100 / d).toInt().coerceIn(0, 100)
+    }
+    /** "S2 E3" of the episode last watched in a series. */
+    fun lastCode(seriesKey: String): String = str("code_$seriesKey")
+    fun setLastCode(seriesKey: String, code: String) = put("code_$seriesKey", code)
 
     fun recent(): List<String> = str("recent").split("\n").filter { it.isNotBlank() }
     fun addRecent(key: String) {

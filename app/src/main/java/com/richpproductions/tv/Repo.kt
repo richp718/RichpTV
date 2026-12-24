@@ -129,6 +129,7 @@ object Repo {
                 m3uEpgUrl = epgUrl
                 index = (live + movies + series).associateBy { it.key }
                 epgCache.clear()
+                infoCache.clear(); seriesCache.clear()
                 xmltv = null
                 loadedIdentity = id
                 loadedAt = at
@@ -141,6 +142,7 @@ object Repo {
 
     suspend fun load() = withContext(Dispatchers.IO) {
         epgCache.clear()
+        infoCache.clear(); seriesCache.clear()
         xmltv = null
         m3uEpgUrl = ""
         val id = identity()
@@ -452,16 +454,42 @@ object Repo {
                 val extra = listOf(dur, if (aired.isNotBlank()) "Aired $aired" else "").filter { it.isNotBlank() }
                 Item("E:$id", "E$num   ·   $title" + extra.joinToString("") { "   ·   $it" },
                     firstString(ei, "movie_image").ifBlank { null }, "Season $season",
-                    "$b/series/$user/$pass/$id.$ext", Kind.MOVIE)
+                    "$b/series/$user/$pass/$id.$ext", Kind.MOVIE,
+                    epTitle = "$num. $title", epInfo = extra.joinToString("  ·  "), epCode = "S$season E$num")
             }
             "Season $season" to list
         }.filter { it.second.isNotEmpty() }
         details to seasons
     }
 
+    // ---------------- details kept in memory ----------------
+
+    private val infoCache = ConcurrentHashMap<String, Details>()
+    private val seriesCache = ConcurrentHashMap<String, Pair<Details, List<Pair<String, List<Item>>>>>()
+
+    fun infoCached(item: Item): Details? = infoCache[item.key]
+
+    /** Description and pictures for a movie or series. Never fails: falls back to what the list knows. */
+    suspend fun info(item: Item): Details {
+        infoCache[item.key]?.let { return it }
+        val d = if (item.kind == Kind.SERIES) {
+            try { seriesFull(item).first } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return basicDetails(item) }
+        } else movieDetails(item)
+        if (infoCache.size > 300) infoCache.clear()
+        if (d.meta != item.group) infoCache[item.key] = d   // don't keep a failed lookup
+        return d
+    }
+
+    suspend fun seriesFull(item: Item): Pair<Details, List<Pair<String, List<Item>>>> {
+        seriesCache[item.key]?.let { return it }
+        if (seriesCache.size > 30) seriesCache.clear()
+        return seriesDetails(item).also { if (it.second.isNotEmpty()) seriesCache[item.key] = it }
+    }
+
     // ---------------- TV guide ----------------
 
     private val epgCache = ConcurrentHashMap<String, List<EpgEntry>>()
+    private val epgAt = ConcurrentHashMap<String, Long>()
     private val epgGate = Semaphore(4)
     @Volatile private var m3uEpgUrl = ""
     @Volatile private var xmltv: Map<String, List<EpgEntry>>? = null
@@ -469,17 +497,29 @@ object Repo {
 
     val hasGuide: Boolean get() = isXtream || Prefs.epgUrl.isNotBlank() || m3uEpgUrl.isNotBlank()
 
+    /** What is on right now, or null when the guide doesn't say. */
+    suspend fun airing(item: Item): EpgEntry? {
+        val now = System.currentTimeMillis() / 1000
+        return epg(item).firstOrNull { it.start in 1..now && it.end > now && it.title.isNotBlank() }
+    }
+
     fun epgCached(item: Item): List<EpgEntry>? = epgCache[item.key]
 
     /** Programmes for a live channel, from now on (cached). */
     suspend fun epg(item: Item): List<EpgEntry> {
-        epgCache[item.key]?.let { return it }
+        epgCache[item.key]?.let { old ->
+            // look again when the schedule ran out, or it couldn't be loaded a while ago
+            val t = System.currentTimeMillis() / 1000
+            val stale = (old.lastOrNull()?.end ?: 0L) < t + 3600
+            if (!stale || t - (epgAt[item.key] ?: 0L) < 600) return old
+        }
         val list = epgGate.withPermit {
             if (isXtream && item.streamId != null) shortEpg(item.streamId) else xmltvFor(item)
         }
         val now = System.currentTimeMillis() / 1000
         val upcoming = list.filter { it.end > now }.sortedBy { it.start }
         epgCache[item.key] = upcoming
+        epgAt[item.key] = now
         return upcoming
     }
 
@@ -543,7 +583,7 @@ object Repo {
             parser.setInput(input, null)
             var ch: String? = null
             var start = 0L; var stop = 0L
-            var title = ""; var desc = ""; var tag = ""
+            var title = ""; var desc = ""; var tag = ""; var icon: String? = null
             var ev = parser.eventType
             while (ev != XmlPullParser.END_DOCUMENT) {
                 when (ev) {
@@ -553,8 +593,8 @@ object Repo {
                             ch = parser.getAttributeValue(null, "channel")
                             start = t(parser.getAttributeValue(null, "start"))
                             stop = t(parser.getAttributeValue(null, "stop"))
-                            title = ""; desc = ""
-                        }
+                            title = ""; desc = ""; icon = null
+                        } else if (tag == "icon" && ch != null && icon == null) icon = parser.getAttributeValue(null, "src")
                     }
                     XmlPullParser.TEXT -> if (ch != null) {
                         if (tag == "title" && title.isEmpty()) title = parser.text ?: ""
@@ -564,7 +604,7 @@ object Repo {
                         if (parser.name == "programme") {
                             val c = ch
                             if (c != null && (c in wanted) && stop > from && start < to)
-                                map.getOrPut(c) { ArrayList() }.add(EpgEntry(title.trim(), start, stop, desc.trim()))
+                                map.getOrPut(c) { ArrayList() }.add(EpgEntry(title.trim(), start, stop, desc.trim(), icon))
                             ch = null
                         }
                         tag = ""

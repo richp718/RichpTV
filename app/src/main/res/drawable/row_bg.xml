@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true">
-        <shape><solid android:color="#14FFFFFF" /><stroke android:width="3dp" android:color="@color/accent2" /><corners android:radius="8dp" /></shape>
-    </item>
-    <item><shape><solid android:color="#00000000" /><corners android:radius="8dp" /></shape></item>
+    <item android:state_focused="true"><layer-list><item><shape><solid android:color="#00000000" /><stroke android:width="2.5dp" android:color="#FFFFFF" /><corners android:radius="10dp" /></shape></item><item android:left="4dp" android:top="4dp" android:right="4dp" android:bottom="4dp"><shape><solid android:color="#0F2342" /><corners android:radius="7dp" /></shape></item></layer-list></item>
+    <item android:state_pressed="true"><layer-list><item><shape><solid android:color="#00000000" /><stroke android:width="2.5dp" android:color="#FFFFFF" /><corners android:radius="10dp" /></shape></item><item android:left="4dp" android:top="4dp" android:right="4dp" android:bottom="4dp"><shape><solid android:color="#0F2342" /><corners android:radius="7dp" /></shape></item></layer-list></item>
+    <item><layer-list><item android:left="4dp" android:top="4dp" android:right="4dp" android:bottom="4dp"><shape><solid android:color="#00000000" /><corners android:radius="7dp" /></shape></item></layer-list></item>
 </selector>
