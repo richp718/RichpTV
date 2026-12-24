@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -57,6 +58,8 @@ class MainActivity : BrowseActivity() {
     private var searchJob: Job? = null
     private var loaded = false
     private var closing = false
+    /** A list under the highlight is being replaced; the menu must not react to the highlight passing through. */
+    private var rebuilding = false
     private var show: LoadingShow? = null
     private var skipShow: CompletableDeferred<Unit>? = null
     private var refreshOnResume = false
@@ -111,7 +114,10 @@ class MainActivity : BrowseActivity() {
         }
 
         for ((s, v) in navs) {
-            v.setOnFocusChangeListener { _, f -> if (f && loaded) selectSection(s) }
+            // Posted: focus can land here in the middle of a list redraw, and changing lists then crashes.
+            v.setOnFocusChangeListener { _, f ->
+                if (f && loaded && !rebuilding) v.post { if (v.isFocused && loaded && !rebuilding) selectSection(s) }
+            }
             v.setOnClickListener {
                 if (!loaded && s != Section.SETTINGS) return@setOnClickListener
                 selectSection(s)
@@ -331,6 +337,7 @@ class MainActivity : BrowseActivity() {
     private fun selectSection(s: Section, force: Boolean = false) {
         if (s == section && !force) return
         section = s
+        if (s == Section.SEARCH || s == Section.SETTINGS) rebuilding = false   // no category list here to wait for
         if (expanded) { expanded = false; navPanel.visibility = View.VISIBLE }
         for ((k, v) in navs) v.isSelected = k == s
         epg.visibility = View.GONE
@@ -348,11 +355,28 @@ class MainActivity : BrowseActivity() {
         }
     }
 
-    private fun setCats(list: List<Item>) {
+    /** Replace the category list. If the highlight was in it, put it back on [sel] once the new rows exist. */
+    private fun setCatList(list: List<Pair<String, Int>>, sel: Int) {
+        val hadFocus = cats.hasFocus()
+        if (hadFocus) rebuilding = true
+        catAdapter.set(list, sel)
+        if (!hadFocus) return
+        cats.scrollToPosition(sel)
+        cats.doOnNextLayout {
+            cats.post {
+                val row = cats.layoutManager?.findViewByPosition(sel)
+                if (row != null) row.requestFocus() else section?.let { navs[it]?.requestFocus() }
+                rebuilding = false
+            }
+        }
+    }
+
+    private fun setCats(list: List<Item>, select: Int = 0) {
         sourceList = list
         val groups = listOf("All" to list.size) + Repo.groups(list)
-        catAdapter.set(if (list.isEmpty()) emptyList() else groups, 0)
-        showCategory(0)
+        val sel = select.coerceIn(0, groups.size - 1)
+        setCatList(if (list.isEmpty()) emptyList() else groups, sel)
+        showCategory(sel)
     }
 
     private fun setFavCats() {
@@ -365,7 +389,7 @@ class MainActivity : BrowseActivity() {
             Repo.movies.filter { it.key in favs },
             Repo.series.filter { it.key in favs }
         )
-        catAdapter.set(names.zip(favLists.map { it.size }), 0)
+        setCatList(names.zip(favLists.map { it.size }), 0)
         showCategory(0)
     }
 
@@ -543,11 +567,9 @@ class MainActivity : BrowseActivity() {
         val name = catAdapter.cats.getOrNull(i)?.first ?: return
         Prefs.toggleHidden(kind, name)
         Toast.makeText(this, "Hid \"$name\". Undo in Settings → Choose categories.", Toast.LENGTH_LONG).show()
-        val keep = (i - 1).coerceAtLeast(0)
-        selectSection(section!!, true)
-        catAdapter.select(keep.coerceAtMost(catAdapter.itemCount - 1).coerceAtLeast(0))
-        showCategory(catAdapter.selected)
-        focusCats()
+        catJob?.cancel()
+        // stay in the same spot: the next category moves up into it
+        setCats(Repo.visible(when (kind) { Kind.LIVE -> Repo.live; Kind.MOVIE -> Repo.movies; Kind.SERIES -> Repo.series }), i)
     }
 
     private fun playlistInfo(): String {
@@ -573,6 +595,12 @@ class MainActivity : BrowseActivity() {
     }
 
     private fun focusCats() {
+        // rows about to be replaced can't hold the highlight: wait for the new ones
+        if (cats.hasPendingAdapterUpdates()) {
+            rebuilding = true
+            cats.doOnNextLayout { cats.post { rebuilding = false; focusCats() } }
+            return
+        }
         val lm = cats.layoutManager as LinearLayoutManager
         val v = lm.findViewByPosition(catAdapter.selected)
         if (v != null) v.requestFocus() else {
