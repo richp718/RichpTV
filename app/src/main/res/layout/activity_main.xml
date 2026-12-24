@@ -143,16 +143,5 @@
                     android:textSize="14sp" />
             </LinearLayout>
         </ScrollView>
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/bg"
-            android:gravity="center"
-            android:padding="32dp"
-            android:textColor="@color/text"
-            android:textSize="18sp"
-            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

@@ -17,11 +17,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,7 +40,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var header: TextView
     private lateinit var epg: TextView
     private lateinit var search: EditText
-    private lateinit var status: TextView
     private lateinit var contentBox: View
     private lateinit var settingsBox: ScrollView
     private lateinit var setInfo: TextView
@@ -55,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private var epgJob: Job? = null
     private var searchJob: Job? = null
     private var loaded = false
+    private var show: LoadingShow? = null
+    private var skipShow: CompletableDeferred<Unit>? = null
     private var refreshOnResume = false
     private var expanded = false
     private lateinit var navPanel: View
@@ -86,7 +89,6 @@ class MainActivity : AppCompatActivity() {
         header = findViewById(R.id.header)
         epg = findViewById(R.id.epg)
         search = findViewById(R.id.search)
-        status = findViewById(R.id.status)
         contentBox = findViewById(R.id.contentBox)
         settingsBox = findViewById(R.id.settingsBox)
         setInfo = findViewById(R.id.setInfo)
@@ -165,6 +167,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (show != null) { if (loaded) skipShow?.complete(Unit) else finish(); return }
                 if (expanded) { setExpanded(false); return }
                 when {
                     grid.hasFocus() && cats.visibility == View.VISIBLE -> focusCats()
@@ -196,7 +199,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLoaded() {
         loaded = true
-        status.visibility = View.GONE
         selectSection(Section.LIVE, true)
         navs[Section.LIVE]?.requestFocus()
         checkForUpdate()
@@ -252,11 +254,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Opens instantly from the saved copy; downloads only when needed. */
+    private fun startShow(message: String) {
+        show?.finish(fade = false)
+        skipShow = CompletableDeferred()
+        show = LoadingShow(this).also { v ->
+            v.setMessage(message)
+            v.setOnClickListener { if (loaded) skipShow?.complete(Unit) }
+            findViewById<android.view.ViewGroup>(android.R.id.content).addView(v)
+            v.start(lifecycleScope) {
+                withContext(Dispatchers.IO) { LoadingPicks.read(filesDir).ifEmpty { LoadingPicks.choose() } }
+            }
+        }
+    }
+
+    private fun endShow() {
+        show?.finish()
+        show = null
+        skipShow = null
+    }
+
+    /** Opens from the saved copy when there is one; downloads only when needed. */
     private fun loadPlaylist(force: Boolean = false) {
         lifecycleScope.launch {
-            if (!force && (Repo.isLoaded || Repo.loadCache(filesDir))) {
+            if (!force && Repo.isLoaded) { showLoaded(); return@launch }
+            loaded = false
+            startShow("Loading…")
+            val began = android.os.SystemClock.elapsedRealtime()
+            if (!force && Repo.loadCache(filesDir)) {
                 showLoaded()
+                // the saved copy opens in a moment, so give the posters time to be seen
+                if (Repo.movies.isNotEmpty() || Repo.series.isNotEmpty()) {
+                    show?.setMessage("Press OK to start")
+                    withTimeoutOrNull(SHOW_MS - (android.os.SystemClock.elapsedRealtime() - began)) { skipShow?.await() }
+                }
+                endShow()
+                LoadingPicks.refresh(applicationContext)
                 val ageMs = System.currentTimeMillis() - Repo.loadedAt
                 if (ageMs > 12L * 3600 * 1000) {
                     // refresh quietly in the background
@@ -264,15 +296,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@launch
             }
-            loaded = false
-            status.text = "Loading your playlist…\n\nThis only happens the first time, or when you change or reload it."
-            status.visibility = View.VISIBLE
+            show?.setMessage("Loading your playlist…\nThis only happens the first time, or when you change or reload it.")
             try {
                 Repo.load()
                 Repo.saveCache(filesDir)
                 showLoaded()
+                endShow()
+                LoadingPicks.refresh(applicationContext)
             } catch (e: Exception) {
-                status.visibility = View.GONE
+                endShow()
                 selectSection(Section.SETTINGS, true)
                 setInfo.text = "Couldn't load your playlist.\n\n${e.message ?: e.javaClass.simpleName}\n\n" + playlistInfo()
                 findViewById<Button>(R.id.btnPlaylist).requestFocus()
@@ -393,6 +425,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // the loading screen covers everything: any button skips it once the app is ready
+        if (show != null && event.keyCode in SHOW_KEYS) {
+            if (loaded && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) skipShow?.complete(Unit)
+            return true
+        }
         // Left on the first column brings the menus back
         if (expanded && event.action == android.view.KeyEvent.ACTION_DOWN &&
             event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -529,5 +566,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun focusGrid() {
         grid.post { grid.layoutManager?.findViewByPosition(0)?.requestFocus() ?: grid.requestFocus() }
+    }
+
+    companion object {
+        /** How long the loading screen stays up when the app was ready sooner. */
+        private const val SHOW_MS = 9000L
+        private val SHOW_KEYS = setOf(
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MENU,
+            android.view.KeyEvent.KEYCODE_SPACE, android.view.KeyEvent.KEYCODE_BUTTON_A
+        )
     }
 }
