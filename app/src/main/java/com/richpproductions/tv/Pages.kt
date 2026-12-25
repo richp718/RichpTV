@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
@@ -17,13 +18,9 @@ import coil.dispose
 import coil.load
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.text.NumberFormat
 
 fun num(n: Int): String = NumberFormat.getInstance().format(n)
@@ -98,7 +95,10 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     private class Card(val item: Item, val sub: String, val percent: Int?)
 
     private val art: HeroArt = id(R.id.heroArt)
-    private val badge: View = id(R.id.heroLive)
+    private val live: View = id(R.id.heroLive)
+    private val tag: TextView = id(R.id.heroTag)
+    private val plot: TextView = id(R.id.heroPlot)
+    private val dots: LinearLayout = id(R.id.heroDots)
     private val title: TextView = id(R.id.heroTitle)
     private val meta: TextView = id(R.id.heroMeta)
     private val watch: Button = id(R.id.heroPlay)
@@ -107,8 +107,6 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     private val cardsTitle: TextView = id(R.id.resumeTitle)
     private val chans: RecyclerView = id(R.id.channelRow)
     private var hero: Item? = null
-    private var heroAt = 0L
-    private var job: Job? = null
     private var resuming = true
 
     private val cardAd: Cards<Card> = Cards<Card>(R.layout.item_resume, bind = { v, c, _ -> bindCard(v, c) },
@@ -123,14 +121,15 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     init {
         row(cards, cardAd); row(chans, chanAd)
         watch.setOnClickListener {
-            val h = hero
+            val h = pressed()
             when {
                 h == null -> a.goTo(Section.SETTINGS)
                 h.kind == Kind.LIVE -> a.playLive(chanItems(), h)
+                h.kind == Kind.SERIES && h.url == null && Prefs.lastEpisode(h.key).isBlank() -> a.openDetail(h)
                 else -> a.resumeItem(h)
             }
         }
-        fav.setOnClickListener { hero?.let { a.toggleFav(it) }; favButton(fav, hero, "Favorite") }
+        fav.setOnClickListener { pressed()?.let { a.toggleFav(it) }; updateButtons() }
     }
 
     private fun bindCard(v: View, c: Card) {
@@ -150,8 +149,8 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     override fun open(fresh: Boolean) {
         fillCards()
         fillChannels()
-        if (fresh || hero == null || System.currentTimeMillis() - heroAt > 5 * 60_000) pickHero()
-        else favButton(fav, hero, "Favorite")
+        updateButtons()
+        startSlides()
     }
 
     override fun resume() = open(false)
@@ -205,74 +204,149 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     private fun recentLive() = Prefs.recent().asSequence().mapNotNull { Repo.byKey(it) }
         .filter { it.kind == Kind.LIVE && !Prefs.isHidden(it) }.take(6).toList()
 
-    private fun showHero(item: Item?, on: EpgEntry?, art: List<String?>) {
-        hero = item
-        badge.show(on != null)
-        title.text = on?.title ?: item?.name ?: "Add your playlist"
-        meta.text = when {
-            on != null -> "${item!!.name}  •  ${clock(on.start)} – ${clock(on.end)}"
-            item == null -> "Open Settings to get started"
-            item.kind == Kind.LIVE -> item.group
-            else -> Repo.infoCached(item)?.meta?.ifBlank { null } ?: item.group
-        }
-        watch.text = if (item == null) "Settings" else if (item.kind == Kind.LIVE) "Watch live" else if (Prefs.position(item.key) > 0) "Resume" else "Play"
-        fav.show(item != null)
-        favButton(fav, item, "Favorite")
-        val pictures = art.filter { !it.isNullOrBlank() }
-        this.art.load(a.scope, pictures + item?.logo, logo = pictures.isEmpty() && item?.kind == Kind.LIVE)
-    }
+    // ---------- slideshow of movies and shows ----------
 
-    /** Something that is really on now, best with a picture; otherwise a channel, otherwise a movie. */
-    private fun pickHero() {
-        heroAt = System.currentTimeMillis()
-        job?.cancel()
-        val pool = chanAd.items.take(16)
-        if (pool.isEmpty()) {
-            val m = cardAd.items.firstOrNull()?.item
-            showHero(m, null, emptyList())
-            if (m != null) job = a.scope.launch { val d = Repo.info(m); showHero(m, null, listOf(d.backdrop, d.poster)) }
-            return
+    private val slides = ArrayList<Item>()
+    private var at = 0
+    private var slidesFor = ""
+    private var pickedAt = 0L
+    private var pickJob: Job? = null
+    private var turnJob: Job? = null
+    private var turnedAt = 0L
+    private var touchedAt = 0L
+    /** The slide before an automatic change, so an OK pressed at that very moment opens what was on screen. */
+    private var before: Item? = null
+    private var flip: Job? = null
+    private fun ms() = android.os.SystemClock.elapsedRealtime()
+
+    private fun pressed(): Item? = before?.takeIf { ms() - turnedAt < 700 } ?: hero
+
+    private fun startSlides() {
+        val id = "${Repo.loadedAt}/${Prefs.hiddenChanges}"
+        if (id != slidesFor || ms() - pickedAt > 3 * 3600_000L) {
+            slidesFor = id
+            pickedAt = ms()
+            pickSlides()
         }
-        if (hero?.key !in pool.map { it.key }) showHero(pool[0], null, emptyList())
-        if (!Repo.hasGuide) return
-        job = a.scope.launch {
-            val on = withTimeoutOrNull(12_000) {
-                coroutineScope { pool.map { c -> async { Repo.airing(c)?.let { c to it } } }.awaitAll() }
-            }?.filterNotNull() ?: return@launch
-            val titles = titleIndex()
-            var best: Triple<Item, EpgEntry, List<String?>>? = null
-            for ((c, e) in on) {
-                val same = titles[plain(e.title)]
-                val pics = if (e.icon != null) listOf(e.icon) else if (same != null) Repo.info(same).let { listOf(it.backdrop, it.poster) } else emptyList()
-                if (pics.any { !it.isNullOrBlank() }) { best = Triple(c, e, pics); break }
-                if (best == null) best = Triple(c, e, emptyList())
+        turnJob?.cancel()
+        turnJob = a.scope.launch {
+            touchedAt = ms()
+            while (true) {
+                val wait = maxOf(turnedAt, touchedAt) + SLIDE_MS - ms()
+                if (wait > 0) { delay(wait); continue }
+                if (slides.size > 1) turn(1, auto = true) else delay(1000)
             }
-            best?.let { showHero(it.first, it.second, it.third) }
         }
     }
 
-    private var titles: Map<String, Item> = emptyMap()
-    private var titlesFor = 0L
-    /** Finds artwork for what's on by looking for the exact same title in the movies and series. */
-    private suspend fun titleIndex(): Map<String, Item> {
-        if (titlesFor != Repo.loadedAt) {
-            val stamp = Repo.loadedAt
-            titles = withContext(Dispatchers.Default) {
-                val m = HashMap<String, Item>()
-                for (i in Repo.visible(Repo.series) + Repo.visible(Repo.movies)) if (!LoadingPicks.ADULT.containsMatchIn(i.group)) {
-                    val k = plain(i.name)
-                    if (k.length >= 6 && k !in m) m[k] = i
+    /** Newest titles first, movies and shows taking turns, only ones with a wide picture when there are enough. */
+    private fun pickSlides() {
+        pickJob?.cancel()
+        pickJob = a.scope.launch {
+            val pool = withContext(Dispatchers.Default) {
+                val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                fun some(all: List<Item>): List<Item> {
+                    val ok = Repo.visible(all).filter { it.logo != null && !LoadingPicks.ADULT.containsMatchIn(it.group) && !it.name.contains("xxx", true) }
+                    val new = ok.filter { it.name.contains("$year") || it.name.contains("${year - 1}") }
+                    return (new.shuffled().take(20) + ok.shuffled().take(20)).distinctBy { it.key }.take(20)
                 }
-                m
+                val m = some(Repo.movies); val t = some(Repo.series)
+                (0 until 20).flatMap { listOfNotNull(m.getOrNull(it), t.getOrNull(it)) }
             }
-            titlesFor = stamp
+            slides.clear()
+            at = 0
+            if (pool.isEmpty()) { noSlides(); return@launch }
+            if (hero == null || hero !in pool) showSlide(pool[0], withArt = false)
+            val spare = ArrayList<Item>()
+            for (i in pool.take(24)) {
+                val d = Repo.info(i)
+                if (d.backdrop != null && art.prepare(d.backdrop)) add(i) else spare.add(i)
+                if (slides.size >= MAX_SLIDES) break
+            }
+            // playlists without wide pictures: use the posters
+            for (i in spare) { if (slides.size >= 5) break; add(i) }
         }
-        return titles
     }
+
+    private fun add(i: Item) {
+        slides.add(i)
+        if (slides.size == 1) showSlide(i) else drawDots()
+    }
+
+    private suspend fun turn(by: Int, auto: Boolean) {
+        val to = Math.floorMod(at + by, slides.size)
+        val i = slides[to]
+        art.prepare(Repo.info(i).backdrop ?: i.logo)
+        if (slides.getOrNull(to) !== i) { turnedAt = ms(); return }   // picked anew meanwhile
+        before = if (auto) hero else null
+        at = to
+        showSlide(i)
+    }
+
+    private fun showSlide(i: Item, withArt: Boolean = true) {
+        hero = i
+        turnedAt = ms()
+        val d = Repo.infoCached(i)
+        live.show(false)
+        tag.show(true)
+        tag.text = if (i.kind == Kind.MOVIE) "MOVIE" else "SERIES"
+        title.text = (d?.title ?: i.name).replace(YEAR, "").ifBlank { i.name }
+        meta.text = d?.meta?.ifBlank { null } ?: i.group
+        plot.text = d?.plot ?: ""
+        plot.show(plot.text.isNotBlank())
+        updateButtons()
+        drawDots()
+        if (withArt) art.load(a.scope, listOf(d?.backdrop, d?.poster, i.logo))
+    }
+
+    private fun updateButtons() {
+        val h = hero
+        watch.text = when {
+            h == null -> "Settings"
+            h.kind == Kind.LIVE -> "Watch live"
+            h.kind == Kind.SERIES && h.url == null -> if (Prefs.lastEpisode(h.key).isBlank()) "See episodes" else "Continue"
+            Prefs.position(h.key) > 0 -> "Resume"
+            else -> "Play"
+        }
+        fav.show(h != null)
+        favButton(fav, h, if (h?.kind == Kind.LIVE) "Favorite" else "My list")
+    }
+
+    private fun drawDots() {
+        while (dots.childCount > slides.size) dots.removeViewAt(0)
+        while (dots.childCount < slides.size) dots.addView(View(a), LinearLayout.LayoutParams(0, 0))
+        for (n in 0 until dots.childCount) dots.getChildAt(n).apply {
+            setBackgroundResource(if (n == at) R.drawable.dot_on else R.drawable.dot_off)
+            layoutParams = LinearLayout.LayoutParams(dp(if (n == at) 18 else 6), dp(6)).apply { marginStart = dp(6) }
+        }
+        dots.show(slides.size > 1)
+    }
+
+    /** A playlist with only channels: feature the first one, with what the guide says is on. */
+    private suspend fun noSlides() {
+        val c = chanAd.items.firstOrNull()
+        hero = c
+        drawDots()
+        tag.show(false); live.show(false); plot.show(false)
+        title.text = c?.name ?: "Add your playlist"
+        meta.text = c?.group ?: "Open Settings to get started"
+        updateButtons()
+        art.load(a.scope, listOf(c?.logo), logo = true)
+        val on = c?.let { Repo.airing(it) } ?: return
+        title.text = on.title
+        meta.text = "${clock(on.start)} – ${clock(on.end)}  •  ${c.name}"
+        live.show(true)
+    }
+
+    override fun stop() { turnJob?.cancel() }
 
     override fun enter() { watch.requestFocus() }
 
     override fun key(code: Int, focused: View): Boolean {
+        touchedAt = ms()
+        // past either end of the buttons: previous or next slide
+        val by = if (code == KeyEvent.KEYCODE_DPAD_RIGHT && focused === fav) 1 else if (code == KeyEvent.KEYCODE_DPAD_LEFT && focused === watch) -1 else 0
+        if (by != 0) { if (slides.size > 1) { flip?.cancel(); flip = a.scope.launch { turn(by, auto = false) } }; return true }
         if (code == KeyEvent.KEYCODE_DPAD_DOWN && (focused === watch || focused === fav)) {
             val r = if (cards.visibility == View.VISIBLE) cards else chans
             if (r.adapter!!.itemCount > 0) r.focusAt((r.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition().coerceAtLeast(0))
@@ -284,8 +358,9 @@ class HomePage(a: MainActivity, v: View) : Page(a, v) {
     }
 
     companion object {
-        private val TAGS = Regex("^[A-Za-z]{2,4}\\s*[-|:]\\s+|\\([^)]*\\)|\\[[^]]*]")
-        fun plain(s: String) = s.replace(TAGS, "").lowercase().filter { it.isLetterOrDigit() }
+        private const val SLIDE_MS = 8000L
+        private const val MAX_SLIDES = 8
+        private val YEAR = Regex("\\s*\\((19|20)\\d\\d\\)\\s*$")
     }
 }
 

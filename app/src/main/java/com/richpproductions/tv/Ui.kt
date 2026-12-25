@@ -207,12 +207,15 @@ class TopBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = 
 class HeroArt @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context, attrs) {
     private val back = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val front = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+    /** The picture before, fading away over the new one. */
+    private val old = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private var job: Job? = null
     private var shown: String? = null
 
     init {
         addView(back, LayoutParams(-1, -1))
         addView(front, LayoutParams(-1, -1).apply { setMargins(dp(150), dp(14), dp(24), dp(26)) })
+        addView(old, LayoutParams(-1, -1))
         addView(View(context).apply { setBackgroundResource(R.drawable.shade_left) }, LayoutParams(-1, -1))
         addView(View(context).apply { setBackgroundResource(R.drawable.shade_bottom) }, LayoutParams(-1, dp(110), Gravity.BOTTOM))
     }
@@ -226,8 +229,7 @@ class HeroArt @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         shown = id
         job = scope.launch {
             for (u in list) {
-                val r = context.imageLoader.execute(ImageRequest.Builder(context).data(u).size(1280, 720).allowHardware(false).build())
-                val bmp = ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap ?: continue
+                val bmp = fetch(u) ?: continue
                 val wide = !logo && bmp.width > bmp.height * 1.25f && bmp.width >= 400
                 val soft = if (wide) null else withContext(Dispatchers.Default) { LoadingShow.blurred(bmp) }
                 put(bmp, soft, logo)
@@ -238,8 +240,21 @@ class HeroArt @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
+    private suspend fun fetch(u: String): Bitmap? {
+        val r = context.imageLoader.execute(ImageRequest.Builder(context).data(u).size(1280, 720).allowHardware(false).build())
+        return ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+    }
+
+    /** Download a picture ahead of time. False when it can't be shown. */
+    suspend fun prepare(u: String?): Boolean = !u.isNullOrBlank() && fetch(u) != null
+
     private fun put(bmp: Bitmap, soft: Bitmap?, logo: Boolean) {
-        alpha = 0f
+        old.animate().cancel()
+        old.setImageDrawable(back.drawable)
+        old.alpha = back.alpha
+        old.animate().alpha(0f).setDuration(600).withEndAction { old.setImageDrawable(null) }.start()
+        front.alpha = 0f
+        front.animate().alpha(1f).setDuration(600).start()
         back.setImageBitmap(soft ?: bmp)
         back.alpha = if (soft == null) 1f else 0.5f
         front.setImageBitmap(if (soft == null) null else bmp)
@@ -248,7 +263,6 @@ class HeroArt @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             it.topMargin = v; it.bottomMargin = if (logo) dp(80) else dp(26)
         }
         front.requestLayout()
-        animate().alpha(1f).setDuration(350).start()
     }
 }
 
