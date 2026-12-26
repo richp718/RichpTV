@@ -316,11 +316,14 @@ class MainActivity : BrowseActivity() {
                 return@launch
             }
             show?.setMessage("Loading your playlist…\nThis only happens the first time, or when you change or reload it.")
+            Repo.onProgress = { t -> runOnUiThread { show?.setMessage("Loading your playlist…\n$t") } }
             try {
-                Repo.load()
+                try { Repo.load() } finally { Repo.onProgress = null }
+                show?.setMessage("Almost ready…")
                 Repo.saveCache(filesDir)
                 showLoaded()
                 endShow()
+                if (Repo.missing.isNotEmpty()) toast("Couldn't load the ${Repo.missing.joinToString(" and ")} this time. Everything else is ready. Try Settings → Reload playlist later.")
                 LoadingPicks.refresh(applicationContext)
             } catch (e: Exception) {
                 endShow()

@@ -1,6 +1,8 @@
 package com.richpproductions.tv
 
 import android.util.Base64
+import android.util.JsonReader
+import android.util.JsonToken
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,6 +18,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -89,13 +92,13 @@ object Repo {
                     o.writeInt(list.size)
                     for (i in list) {
                         o.writeUTF(i.key); o.writeUTF(i.name); o.writeUTF(i.logo ?: ""); o.writeUTF(i.group)
-                        o.writeUTF(i.url ?: ""); o.writeInt(i.kind.ordinal); o.writeUTF(i.streamId ?: "")
+                        o.writeUTF(i.src ?: ""); o.writeInt(i.kind.ordinal); o.writeUTF(i.streamId ?: "")
                         o.writeUTF(i.seriesId ?: ""); o.writeUTF(i.epgId ?: "")
                     }
                 }
             }
             tmp.renameTo(cacheFile(dir))
-        } catch (e: Exception) { }
+        } catch (e: Exception) { } catch (e: OutOfMemoryError) { }
     }
 
     /** Load the saved playlist if it belongs to the current login. */
@@ -137,19 +140,40 @@ object Repo {
             true
         } catch (e: Exception) {
             false
+        } catch (e: OutOfMemoryError) {
+            false
         }
     }
 
+    /** Told how far the download is ("Movies: 12,000"). Called from a background thread. */
+    @Volatile var onProgress: ((String) -> Unit)? = null
+    private fun progress(what: String, n: Int) { if (n % 1000 == 0) onProgress?.invoke(if (n == 0) "$what…" else "$what: ${num(n)}") }
+
+    /** Parts of the playlist the last load couldn't get ("movies"). The rest still works. */
+    @Volatile var missing: List<String> = emptyList()
+        private set
+
+    /** Everything a load produced, put in place in one go so a failed load never leaves half a playlist. */
+    private class Loaded(val live: List<Item>, val movies: List<Item>, val series: List<Item>,
+                         val order: Map<Kind, List<String>>, val epgUrl: String = "", val missing: List<String> = emptyList())
+
     suspend fun load() = withContext(Dispatchers.IO) {
-        epgCache.clear()
-        infoCache.clear(); seriesCache.clear()
-        xmltv = null
-        m3uEpgUrl = ""
         val id = identity()
-        if (Prefs.mode == "xtream") loadXtream() else loadM3u()
+        val d = try {
+            if (Prefs.mode == "xtream") loadXtream(id == loadedIdentity) else loadM3u()
+        } catch (e: OutOfMemoryError) {
+            throw IOException("This playlist is too big for this device's memory.")
+        }
+        live = d.live; movies = d.movies; series = d.series
+        order = d.order
+        m3uEpgUrl = d.epgUrl
+        missing = d.missing
         index = (live + movies + series).associateBy { it.key }
+        epgCache.clear(); infoCache.clear(); seriesCache.clear()
+        xmltv = null
         loadedIdentity = id
-        loadedAt = System.currentTimeMillis()
+        // with a part missing, count it as old so the next start tries again
+        loadedAt = System.currentTimeMillis() - if (d.missing.isEmpty()) 0L else 13L * 3600 * 1000
     }
 
     /** Items whose category (or single channel) the user hasn't hidden. */
@@ -212,29 +236,47 @@ object Repo {
 
     // ---------------- M3U ----------------
 
-    private val ATTR = Regex("([A-Za-z0-9_-]+)=\"([^\"]*)\"")
+    /** Value of name="…" in a playlist line. */
+    private fun attr(line: String, name: String): String? {
+        var i = line.indexOf(name, ignoreCase = true)
+        while (i >= 0) {
+            val v = i + name.length
+            if (line.startsWith("=\"", v) && (i == 0 || line[i - 1] == ' ' || line[i - 1] == '\t' || line[i - 1] == '"')) {
+                val end = line.indexOf('"', v + 2)
+                return if (end < 0) null else line.substring(v + 2, end)
+            }
+            i = line.indexOf(name, v, ignoreCase = true)
+        }
+        return null
+    }
+
     private val MOVIE_GROUP = Regex("\\b(vod|movies?|films?|cinema)\\b", RegexOption.IGNORE_CASE)
     private val SERIES_GROUP = Regex("\\b(series|tv shows?|seasons?)\\b", RegexOption.IGNORE_CASE)
 
-    private fun guessKind(url: String, group: String): Kind {
-        val u = url.lowercase()
-        val path = u.substringBefore('?')
-        return when {
-            "/series/" in u -> Kind.SERIES
-            "/movie/" in u -> Kind.MOVIE
-            path.endsWith(".mp4") || path.endsWith(".mkv") || path.endsWith(".avi") ->
-                if (SERIES_GROUP.containsMatchIn(group)) Kind.SERIES else Kind.MOVIE
-            SERIES_GROUP.containsMatchIn(group) -> Kind.SERIES
-            MOVIE_GROUP.containsMatchIn(group) -> Kind.MOVIE
-            else -> Kind.LIVE
-        }
+    private fun groupKind(group: String): Kind = when {
+        SERIES_GROUP.containsMatchIn(group) -> Kind.SERIES
+        MOVIE_GROUP.containsMatchIn(group) -> Kind.MOVIE
+        else -> Kind.LIVE
     }
 
-    private fun loadM3u() {
+    private fun guessKind(url: String, byGroup: Kind): Kind {
+        if (url.contains("/series/", true)) return Kind.SERIES
+        if (url.contains("/movie/", true)) return Kind.MOVIE
+        val path = url.substringBefore('?')
+        val file = path.endsWith(".mp4", true) || path.endsWith(".mkv", true) || path.endsWith(".avi", true)
+        return if (file && byGroup != Kind.SERIES) Kind.MOVIE else byGroup
+    }
+
+    private fun loadM3u(): Loaded {
         var url = Prefs.m3uUrl.trim()
         if (!url.startsWith("http", true)) url = "http://$url"
         val l = ArrayList<Item>(); val m = ArrayList<Item>(); val s = ArrayList<Item>()
         val groupOrder = HashMap<Kind, LinkedHashSet<String>>()
+        // group names repeat thousands of times: keep one copy, and work out its kind once
+        val groups = HashMap<String, Pair<String, Kind>>()
+        var guide = ""
+        var count = 0
+        onProgress?.invoke("Playlist…")
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw IOException("The server answered with error ${r.code}")
@@ -249,26 +291,25 @@ object Repo {
                 when {
                     line.startsWith("#EXTM3U", true) -> {
                         sawHeader = true
-                        val a = ATTR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
-                        m3uEpgUrl = (a["url-tvg"] ?: a["x-tvg-url"] ?: "").split(',').firstOrNull()?.trim() ?: ""
+                        guide = (attr(line, "url-tvg") ?: attr(line, "x-tvg-url") ?: "").split(',').first().trim()
                     }
                     line.startsWith("#EXTINF", true) -> {
                         sawHeader = true
-                        val attrs = ATTR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
                         val q = line.lastIndexOf('"')
                         val c = line.indexOf(',', if (q >= 0) q else 0)
                         name = if (c >= 0) line.substring(c + 1).trim() else "Channel"
-                        logo = attrs["tvg-logo"]?.takeIf { it.isNotBlank() }
-                        group = attrs["group-title"] ?: group
-                        epg = attrs["tvg-id"] ?: ""
+                        logo = attr(line, "tvg-logo")?.takeIf { it.isNotBlank() }
+                        group = attr(line, "group-title") ?: group
+                        epg = attr(line, "tvg-id") ?: ""
                     }
                     line.startsWith("#EXTGRP:", true) -> group = line.substringAfter(':').trim()
                     line.isNotEmpty() && !line.startsWith("#") -> {
                         val n = name
                         if (n != null) {
-                            val g = group.ifBlank { "Other" }
-                            val kind = guessKind(line, g)
-                            val item = Item("${kind.name[0]}:$line", n.ifBlank { "Channel" }, logo, g, line, kind, epgId = epg)
+                            val (g, byGroup) = group.ifBlank { "Other" }.let { x -> groups.getOrPut(x) { x to groupKind(x) } }
+                            val kind = guessKind(line, byGroup)
+                            progress("Playlist", ++count)
+                            val item = Item("${kind.name[0]}:$line", n.ifBlank { "Channel" }, logo, g, Item.IN_KEY, kind, epgId = epg.ifEmpty { null })
                             when (kind) {
                                 Kind.LIVE -> l.add(item)
                                 Kind.MOVIE -> m.add(item)
@@ -283,8 +324,7 @@ object Repo {
             if (!sawHeader) throw IOException("That link didn't return an M3U playlist. Check the link.")
         }
         if (l.isEmpty() && m.isEmpty() && s.isEmpty()) throw IOException("The playlist loaded but has no channels in it.")
-        live = l; movies = m; series = s
-        order = groupOrder.mapValues { it.value.toList() }
+        return Loaded(l, m, s, groupOrder.mapValues { it.value.toList() }, guide)
     }
 
     // ---------------- Xtream ----------------
@@ -306,15 +346,51 @@ object Repo {
 
     private fun js(o: JSONObject, k: String): String = if (o.isNull(k)) "" else o.optString(k, "")
 
-    private fun arr(action: String): List<JSONObject> {
-        val t = fetch(api(action)).trim()
-        if (!t.startsWith("[")) return emptyList()
-        val a = JSONArray(t)
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    /** Reads a list from the server one entry at a time (lists can be over 100 MB), giving [each] only the fields it asked for. */
+    private fun stream(action: String, fields: List<String>, each: (Array<String>) -> Unit) {
+        val req = Request.Builder().url(api(action)).header("User-Agent", UA).build()
+        http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("The server answered with error ${r.code}")
+            val body = r.body ?: return
+            val j = JsonReader(body.charStream().buffered(1 shl 16))
+            j.isLenient = true
+            val first = try { j.peek() } catch (e: EOFException) { return }
+            if (first != JsonToken.BEGIN_ARRAY) return
+            j.beginArray()
+            while (j.hasNext()) {
+                if (j.peek() != JsonToken.BEGIN_OBJECT) { j.skipValue(); continue }
+                val v = Array(fields.size) { "" }
+                j.beginObject()
+                while (j.hasNext()) {
+                    val at = fields.indexOf(j.nextName())
+                    val t = j.peek()
+                    if (at >= 0 && (t == JsonToken.STRING || t == JsonToken.NUMBER)) v[at] = j.nextString() else j.skipValue()
+                }
+                j.endObject()
+                each(v)
+            }
+            j.endArray()
+        }
+    }
+
+    /** A whole list, tried twice because long downloads sometimes break off. */
+    private fun <T> list(what: String, action: String, fields: List<String>, make: (Array<String>) -> T): List<T> {
+        var tries = 0
+        while (true) {
+            try {
+                val out = ArrayList<T>()
+                if (what.isNotEmpty()) progress(what, 0)
+                stream(action, fields) { out.add(make(it)); if (what.isNotEmpty()) progress(what, out.size) }
+                out.trimToSize()
+                return out
+            } catch (e: Exception) {
+                if (++tries == 2) throw if (e is IOException) e else IOException("The server's answer couldn't be read.")
+            }
+        }
     }
 
     private fun cats(action: String): List<Pair<String, String>> =
-        arr(action).map { js(it, "category_id") to js(it, "category_name").ifBlank { "Other" } }
+        list("", action, listOf("category_id", "category_name")) { it[0] to it[1].ifBlank { "Other" } }
 
     /** How many streams the login may play at once, or 0 when the provider doesn't say. */
     suspend fun maxConnections(): Int = withContext(Dispatchers.IO) {
@@ -322,7 +398,8 @@ object Repo {
         try { JSONObject(fetch(api())).optJSONObject("user_info")?.optInt("max_connections", 0) ?: 0 } catch (e: Exception) { 0 }
     }
 
-    private fun loadXtream() {
+    /** [same]: this login is already loaded, so a part that fails can keep what is there. */
+    private fun loadXtream(same: Boolean): Loaded {
         val authText = try { fetch(api()) } catch (e: IOException) {
             throw IOException("Couldn't reach the server. Check the server address.\n(${e.message})")
         }
@@ -332,32 +409,43 @@ object Repo {
         val ui = auth.optJSONObject("user_info")
         if (ui == null || ui.optInt("auth", 1) == 0) throw IOException("Login failed. Check your username and password.")
 
-        val b = base(); val user = u(); val pass = p(); val fmt = Prefs.liveFormat
+        val fmt = Item.BUILT + Prefs.liveFormat
         val newOrder = HashMap<Kind, List<String>>()
+        val missing = ArrayList<String>()
+        // the same few endings and category names repeat on every entry: keep one copy of each
+        val endings = HashMap<String, String>()
 
         val lc = cats("get_live_categories"); val lcm = lc.toMap(); newOrder[Kind.LIVE] = lc.map { it.second }
-        live = arr("get_live_streams").map { o ->
-            val id = js(o, "stream_id")
-            Item("L:$id", js(o, "name"), js(o, "stream_icon").ifBlank { null }, lcm[js(o, "category_id")] ?: "Other",
-                "$b/live/$user/$pass/$id.$fmt", Kind.LIVE, streamId = id, epgId = js(o, "epg_channel_id"))
+        val newLive = list("Channels", "get_live_streams", listOf("stream_id", "name", "stream_icon", "category_id", "epg_channel_id")) { f ->
+            Item("L:${f[0]}", f[1], f[2].ifBlank { null }, lcm[f[3]] ?: "Other", fmt, Kind.LIVE, streamId = f[0], epgId = f[4].ifEmpty { null })
         }
 
-        val mc = cats("get_vod_categories"); val mcm = mc.toMap(); newOrder[Kind.MOVIE] = mc.map { it.second }
-        movies = arr("get_vod_streams").map { o ->
-            val id = js(o, "stream_id")
-            val ext = js(o, "container_extension").ifBlank { "mp4" }
-            Item("M:$id", js(o, "name"), js(o, "stream_icon").ifBlank { null }, mcm[js(o, "category_id")] ?: "Other",
-                "$b/movie/$user/$pass/$id.$ext", Kind.MOVIE, streamId = id)
+        /** Channels still work when the movies or series can't be loaded. */
+        fun part(kind: Kind, name: String, old: List<Item>, get: () -> List<Item>): List<Item> = try { get() } catch (e: IOException) {
+            missing.add(name)
+            if (same) { order[kind]?.let { newOrder[kind] = it }; old } else emptyList()
         }
-
-        val sc = cats("get_series_categories"); val scm = sc.toMap(); newOrder[Kind.SERIES] = sc.map { it.second }
-        series = arr("get_series").map { o ->
-            val id = js(o, "series_id")
-            Item("S:$id", js(o, "name"), js(o, "cover").ifBlank { null }, scm[js(o, "category_id")] ?: "Other",
-                null, Kind.SERIES, seriesId = id)
+        val newMovies = part(Kind.MOVIE, "movies", movies) {
+            val mc = cats("get_vod_categories"); val mcm = mc.toMap(); newOrder[Kind.MOVIE] = mc.map { it.second }
+            list("Movies", "get_vod_streams", listOf("stream_id", "name", "stream_icon", "category_id", "container_extension")) { f ->
+                val ext = f[4].ifBlank { "mp4" }
+                Item("M:${f[0]}", f[1], f[2].ifBlank { null }, mcm[f[3]] ?: "Other",
+                    endings.getOrPut(ext) { Item.BUILT + ext }, Kind.MOVIE, streamId = f[0])
+            }
         }
-        order = newOrder
+        val newSeries = part(Kind.SERIES, "series", series) {
+            val sc = cats("get_series_categories"); val scm = sc.toMap(); newOrder[Kind.SERIES] = sc.map { it.second }
+            list("Series", "get_series", listOf("series_id", "name", "cover", "category_id")) { f ->
+                Item("S:${f[0]}", f[1], f[2].ifBlank { null }, scm[f[3]] ?: "Other", null, Kind.SERIES, seriesId = f[0])
+            }
+        }
+        if (newLive.isEmpty() && newMovies.isEmpty() && newSeries.isEmpty()) throw IOException("The server sent an empty playlist. Try again in a few minutes.")
+        return Loaded(newLive, newMovies, newSeries, newOrder, missing = missing)
     }
+
+    /** Address of a channel or movie on the current login. */
+    fun builtUrl(kind: Kind, id: String?, ext: String): String =
+        "${base()}/${if (kind == Kind.LIVE) "live" else "movie"}/${u()}/${p()}/$id.$ext"
 
     // ---------------- Details (movie / series info) ----------------
 
@@ -550,7 +638,7 @@ object Repo {
         if (url.isBlank()) return@withLock emptyMap()
         if (!url.startsWith("http", true)) url = "http://$url"
         val parsed = withContext(Dispatchers.IO) {
-            try { parseXmltv(url) } catch (e: Exception) { emptyMap() }
+            try { parseXmltv(url) } catch (e: Exception) { emptyMap() } catch (e: OutOfMemoryError) { emptyMap() }
         }
         xmltv = parsed
         parsed
