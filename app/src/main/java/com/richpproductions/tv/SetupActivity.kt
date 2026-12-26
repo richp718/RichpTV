@@ -16,6 +16,9 @@ import com.google.zxing.qrcode.QRCodeWriter
 class SetupActivity : AppCompatActivity() {
 
     private var mode = "xtream"
+    /** The playlist being changed, or null when adding one. */
+    private var editing: Prefs.Playlist? = null
+    private lateinit var name: EditText
     private lateinit var m3u: EditText
     private lateinit var epgUrl: EditText
     private lateinit var server: EditText
@@ -39,12 +42,25 @@ class SetupActivity : AppCompatActivity() {
         btnX = findViewById(R.id.btnXtream)
         btnM = findViewById(R.id.btnM3u)
 
-        if (Prefs.mode == "m3u") mode = "m3u"
-        m3u.setText(Prefs.m3uUrl)
-        epgUrl.setText(Prefs.epgUrl)
-        server.setText(Prefs.server)
-        user.setText(Prefs.user)
-        pass.setText(Prefs.pass)
+        name = findViewById(R.id.plName)
+
+        if (Prefs.hasPlaylist) {
+            // copying a whole setup replaces every playlist, so here it is only offered on a fresh TV (Settings has it too)
+            findViewById<View>(R.id.copyFrom).visibility = View.GONE
+            if (intent.getBooleanExtra(EXTRA_EDIT, false)) {
+                val e = Prefs.playlist().also { editing = it }
+                mode = e.mode
+                name.setText(e.name)
+                findViewById<TextView>(R.id.setupTitle).text = "Change this playlist"
+                // the saved login isn't shown: anything left empty stays as it was
+                fun keep(f: EditText, what: String, saved: String) { if (saved.isNotEmpty()) f.hint = "$what  (leave empty to keep the saved one)" }
+                keep(m3u, "M3U link", Prefs.m3uUrl)
+                keep(epgUrl, "TV guide link", Prefs.epgUrl)
+                keep(server, "Server", Prefs.server)
+                keep(user, "Username", Prefs.user)
+                keep(pass, "Password", Prefs.pass)
+            } else findViewById<TextView>(R.id.setupTitle).text = "Add another playlist"
+        }
         setMode(mode)
 
         btnX.setOnClickListener { setMode("xtream") }
@@ -70,28 +86,35 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun save() {
-        if (mode == "m3u") {
-            if (m3u.text.isBlank()) { err.text = "Please enter your M3U link."; return }
-            Prefs.m3uUrl = m3u.text.toString().trim()
-            Prefs.epgUrl = epgUrl.text.toString().trim()
-        } else {
-            if (server.text.isBlank() || user.text.isBlank()) { err.text = "Please enter the server and username."; return }
-            Prefs.server = server.text.toString().trim()
-            Prefs.user = user.text.toString().trim()
-            Prefs.pass = pass.text.toString().trim()
+        fun value(f: EditText, saved: String) = f.text.toString().trim().ifEmpty { if (editing != null) saved else "" }
+        val link = value(m3u, Prefs.m3uUrl); val guide = value(epgUrl, Prefs.epgUrl)
+        val srv = value(server, Prefs.server); val usr = value(user, Prefs.user); val pw = value(pass, Prefs.pass)
+        if (mode == "m3u" && link.isEmpty()) { err.text = "Please enter your M3U link."; return }
+        if (mode == "xtream" && (srv.isEmpty() || usr.isEmpty())) { err.text = "Please enter the server and username."; return }
+        if (editing == null) {
+            val same = if (Prefs.hasPlaylist) Prefs.findPlaylist(mode, link, srv, usr, pw) else null
+            if (same != null) Prefs.usePlaylist(same) else Prefs.addPlaylist()
         }
+        if (mode == "m3u") { Prefs.m3uUrl = link; Prefs.epgUrl = guide }
+        else { Prefs.server = srv; Prefs.user = usr; Prefs.pass = pw }
         Prefs.mode = mode
+        val n = name.text.toString().trim()
+        if (n.isNotEmpty() || editing != null) Prefs.playlistName = n
         setResult(RESULT_OK)
         finish()
     }
+
+    companion object { const val EXTRA_EDIT = "edit" }
 
     private fun startPhoneServer() {
         val urlView = findViewById<TextView>(R.id.phoneUrl)
         val qr = findViewById<ImageView>(R.id.qr)
         val ip = PhoneServer.localIp()
-        val s = PhoneServer { form ->
+        val fresh = !Prefs.hasPlaylist
+        val s = PhoneServer(setupFile = fresh) { form ->
             runOnUiThread {
-                form["backup"]?.let { b ->
+                if (isFinishing) return@runOnUiThread
+                if (fresh) form["backup"]?.let { b ->
                     if (Transfer.restoreText(b)) { setResult(RESULT_OK); finish() }
                     else err.text = "That setup file didn't work. Try saving it again from the other TV."
                     return@runOnUiThread
@@ -103,6 +126,7 @@ class SetupActivity : AppCompatActivity() {
                 form["server"]?.let { server.setText(it) }
                 form["user"]?.let { user.setText(it) }
                 form["pass"]?.let { pass.setText(it) }
+                form["name"]?.takeIf { it.isNotBlank() }?.let { name.setText(it) }
                 save()
             }
         }
@@ -113,7 +137,8 @@ class SetupActivity : AppCompatActivity() {
         }
         phone = s
         val url = "http://$ip:${s.port}"
-        urlView.text = "Scan with your phone camera, or open\n$url\n(phone and TV on the same Wi-Fi)\n\nGot a setup file from another TV? Scan this too, then choose the file."
+        urlView.text = "Scan with your phone camera, or open\n$url\n(phone and TV on the same Wi-Fi)" +
+            if (fresh) "\n\nGot a setup file from another TV? Scan this too, then choose the file." else ""
         qr.setImageBitmap(Transfer.qr(url, 400))
     }
 

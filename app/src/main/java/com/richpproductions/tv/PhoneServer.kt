@@ -10,7 +10,7 @@ import java.net.URLDecoder
 import kotlin.concurrent.thread
 
 /** Tiny web page on the TV so you can type your playlist on your phone. */
-class PhoneServer(private val onSubmit: (Map<String, String>) -> Unit) {
+class PhoneServer(private val setupFile: Boolean = true, private val onSubmit: (Map<String, String>) -> Unit) {
     private var server: ServerSocket? = null
     var port = 0
         private set
@@ -43,7 +43,7 @@ class PhoneServer(private val onSubmit: (Map<String, String>) -> Unit) {
                 if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toIntOrNull() ?: 0
             }
             val isPost = first.startsWith("POST")
-            var html = FORM
+            var html = if (setupFile) FORM else FORM.substringBefore(FILE_PART) + FORM.substring(FORM.indexOf(FORM_SCRIPT))
             if (isPost && len > 0) {
                 val buf = CharArray(len)
                 var read = 0
@@ -80,6 +80,9 @@ class PhoneServer(private val onSubmit: (Map<String, String>) -> Unit) {
                 ?: cands.firstOrNull())?.second
         } catch (_: Exception) { null }
 
+        private const val FILE_PART = "<h1 style=\"margin-top:40px\">"
+        private const val FORM_SCRIPT = "<script>function sw()"
+
         private const val STYLE = """
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -104,6 +107,7 @@ button{margin-top:24px;width:100%;padding:16px;font-size:18px;border:0;border-ra
 <label>Password</label><input type="password" name="pass"></div>
 <div id="m" style="display:none"><label>M3U link</label><input type="url" name="m3u" placeholder="http://...">
 <label>TV guide link (optional)</label><input type="url" name="epg" placeholder="http://.../epg.xml"></div>
+<label>Name for this playlist (optional)</label><input type="text" name="name" placeholder="Living room">
 <input type="hidden" name="backup" id="bk" disabled>
 <button type="submit">Send to TV</button></form>
 <h1 style="margin-top:40px">Have a setup file?</h1>

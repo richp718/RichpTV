@@ -14,9 +14,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,12 +44,16 @@ class MainActivity : BrowseActivity() {
     /** Compared on return, to notice something was hidden on another screen. */
     private var hiddenSeen = 0
     private var stopped = false
+    private var loadJob: Job? = null
     private var latestRelease: Updater.Release? = null
     private var downloaded: Pair<Int, java.io.File>? = null
     private lateinit var btnUpdate: Button
 
     private val setupLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Prefs.hasPlaylist) loadPlaylist() else if (!loaded) finish()
+        when {
+            !Prefs.hasPlaylist -> if (!loaded) finish()
+            it.resultCode == RESULT_OK -> playlistChanged()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,11 +73,11 @@ class MainActivity : BrowseActivity() {
         pages[Section.SETTINGS] = SettingsPage(this, add(R.layout.page_settings))
         btnUpdate = findViewById(R.id.btnUpdate)
         btnUpdate.setOnClickListener { updateApp() }
-        click(R.id.btnPlaylist) { openSetup() }
+        click(R.id.btnPlaylist) { playlistMenu() }
         click(R.id.btnCats) { openCategories() }
         click(R.id.btnReload) { loadPlaylist(force = true) }
         click(R.id.btnCopyTo) { Transfer.showSend(this) }
-        click(R.id.btnCopyFrom) { Transfer.showReceive(this) { loadPlaylist(force = true) } }
+        click(R.id.btnCopyFrom) { Transfer.showReceive(this) { dropPages(); loadPlaylist(force = true) } }
         click(R.id.btnClose) { closeApp() }
         click(R.id.btnFormat) {
             Prefs.liveFormat = if (Prefs.liveFormat == "ts") "m3u8" else "ts"
@@ -227,11 +233,13 @@ class MainActivity : BrowseActivity() {
 
     private fun profileMenu() {
         val update = if (latestRelease != null) "Settings  (app update ready)" else "Settings"
-        val rows = if (loaded) listOf(update, "Choose categories", "Multi-screen", "Close app") else listOf(update, "Close app")
+        val switch = if (Prefs.playlists().size > 1) listOf("Switch playlist") else emptyList()
+        val rows = listOf(update) + switch + (if (loaded) listOf("Choose categories", "Multi-screen") else emptyList()) + "Close app"
         AlertDialog.Builder(this).setTitle(R.string.app_name).setItems(rows.toTypedArray()) { _, i ->
             when (rows[i]) {
                 "Choose categories" -> openCategories()
                 "Multi-screen" -> { page?.stop(); openMulti(null) }
+                "Switch playlist" -> playlistMenu()
                 "Close app" -> closeApp()
                 else -> goTo(Section.SETTINGS)
             }
@@ -261,7 +269,63 @@ class MainActivity : BrowseActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun openSetup() = setupLauncher.launch(Intent(this, SetupActivity::class.java))
+    private fun openSetup(edit: Boolean = false) =
+        setupLauncher.launch(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_EDIT, edit))
+
+    // ---------------- playlists ----------------
+
+    private fun playlistMenu() {
+        val list = Prefs.playlists()
+        val now = Prefs.playlistId
+        val rows = list.map { if (it.id == now) "✓  ${it.label}   (on now)" else "     ${it.label}" } +
+            "＋  Add a playlist" + "Rename or change this one" + (if (list.size > 1) listOf("Remove a playlist") else emptyList())
+        AlertDialog.Builder(this).setTitle("My playlists").setItems(rows.toTypedArray()) { _, i ->
+            when (i - list.size) {
+                0 -> openSetup()
+                1 -> openSetup(edit = true)
+                2 -> removeMenu()
+                else -> if (list[i].id != now) switchTo(list[i])
+            }
+        }.show()
+    }
+
+    private fun switchTo(p: Prefs.Playlist) {
+        Prefs.usePlaylist(p.id)
+        toast("Switching to ${p.label}")
+        playlistChanged()
+    }
+
+    private fun removeMenu() {
+        val list = Prefs.playlists()
+        AlertDialog.Builder(this).setTitle("Remove which playlist?").setItems(list.map { it.label }.toTypedArray()) { _, i ->
+            val p = list[i]
+            AlertDialog.Builder(this).setTitle("Remove ${p.label}?")
+                .setMessage("Its favorites, hidden categories and watch spots on this TV go with it. Your other playlists stay.")
+                .setPositiveButton("Remove") { _, _ ->
+                    if (p.id == Prefs.playlistId) switchTo(list.first { it.id != p.id })
+                    Prefs.removePlaylist(p.id)
+                    Repo.removeCache(filesDir, p.id)
+                    updateSettings()
+                }
+                .setNegativeButton("Keep it", null).show()
+        }.show()
+    }
+
+    /** After adding, switching or changing a playlist. */
+    private fun playlistChanged() {
+        if (Repo.isLoaded && loaded) { updateSettings(); return }   // only the name changed
+        dropPages()
+        loadPlaylist()
+    }
+
+    /** Pages remember rows of the playlist they were made for, so another playlist gets new ones. */
+    private fun dropPages() {
+        page?.stop()
+        for (s in pages.keys.filter { it != Section.SETTINGS }) pages.remove(s)?.let { box.removeView(it.view) }
+        section = Section.SETTINGS
+        hiddenSeen = Prefs.hiddenChanges
+        pages[Section.SETTINGS]?.view?.show(true)
+    }
 
     // ---------------- loading ----------------
 
@@ -294,10 +358,14 @@ class MainActivity : BrowseActivity() {
 
     /** Opens from the saved copy when there is one; downloads only when needed. */
     private fun loadPlaylist(force: Boolean = false) {
-        lifecycleScope.launch {
-            if (!force && Repo.isLoaded) { showLoaded(); return@launch }
-            loaded = false
-            startShow("Loading…")
+        if (!force && Repo.isLoaded) { showLoaded(); return }
+        val old = loadJob
+        loaded = false
+        startShow("Loading…")
+        loadJob = lifecycleScope.launch {
+            // a load that is still running may be for another playlist
+            old?.cancel(); Repo.stopLoading(); old?.join()
+            if (!Repo.isLoaded) Repo.clear()
             val began = android.os.SystemClock.elapsedRealtime()
             if (!force && Repo.loadCache(filesDir)) {
                 showLoaded()
@@ -311,7 +379,8 @@ class MainActivity : BrowseActivity() {
                 val ageMs = System.currentTimeMillis() - Repo.loadedAt
                 if (ageMs > 12L * 3600 * 1000) {
                     // refresh quietly in the background
-                    try { Repo.load(); Repo.saveCache(filesDir); stale.addAll(pages.keys) } catch (e: Exception) { }
+                    try { Repo.load(); Repo.saveCache(filesDir); stale.addAll(pages.keys) }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) { }
                 }
                 return@launch
             }
@@ -325,10 +394,12 @@ class MainActivity : BrowseActivity() {
                 endShow()
                 if (Repo.missing.isNotEmpty()) toast("Couldn't load the ${Repo.missing.joinToString(" and ")} this time. Everything else is ready. Try Settings → Reload playlist later.")
                 LoadingPicks.refresh(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 endShow()
                 loadFailed = true
-                loadError = e.message ?: e.javaClass.simpleName
+                loadError = Repo.safeMessage(e)
                 goTo(Section.SETTINGS)
             }
         }
@@ -336,9 +407,12 @@ class MainActivity : BrowseActivity() {
 
     // ---------------- settings ----------------
 
+    /** Only a piece of the server and username: enough to know which playlist is on. */
     private fun playlistInfo(): String {
-        return if (Prefs.mode == "xtream") "Playlist: Xtream login\nServer: ${Prefs.server}\nUser: ${Prefs.user}"
-        else "Playlist: M3U link\n${android.net.Uri.parse(Prefs.m3uUrl).host ?: ""}"   // the full link can hold the password
+        val p = Prefs.playlist()
+        val n = Prefs.playlists().size
+        return "Playlist: ${p.label}" + (if (n > 1) "   ($n saved)" else "") +
+            (if (p.name.isNotBlank()) "\n" + listOf(p.piece, p.userPiece).filter { it.isNotEmpty() }.joinToString("  ·  ") else "")
     }
 
     fun updateSettings() {

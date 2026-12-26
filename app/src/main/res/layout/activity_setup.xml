@@ -17,6 +17,7 @@
             android:padding="36dp">
 
             <TextView
+                android:id="@+id/setupTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Add your playlist"
@@ -70,6 +71,12 @@
                 style="@style/Field"
                 android:hint="Password"
                 android:inputType="textPassword" />
+
+            <EditText
+                android:id="@+id/plName"
+                style="@style/Field"
+                android:hint="Name for this playlist, optional  (example: Living room)"
+                android:inputType="textCapSentences" />
 
             <Button android:id="@+id/save" style="@style/Btn" android:text="Save and load" />
             <Button android:id="@+id/copyFrom" style="@style/Btn" android:text="Copy setup from another TV" />

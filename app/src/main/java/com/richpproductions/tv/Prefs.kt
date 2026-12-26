@@ -37,6 +37,80 @@ object Prefs {
         get() = str("epgUrl")
         set(v) = put("epgUrl", v)
 
+    // ----- several playlists -----
+    // The playlist in use lives under the plain names ("server", "favs", …). Each other one is parked under "p<id>:" with
+    // everything that belongs to it, because two providers can use the same channel numbers for different channels.
+    private val PARKED = Regex("p\\d+:.*", RegexOption.DOT_MATCHES_ALL)
+    private val SHARED = setOf("plId", "plIds", "multiCount")
+
+    /** One saved playlist, described without giving the login away. */
+    class Playlist(val id: String, val name: String, val mode: String, val piece: String, val userPiece: String) {
+        val label: String get() = name.ifBlank { listOf(piece, userPiece).filter { it.isNotEmpty() }.joinToString("  ·  ") }
+    }
+
+    /** The playlist in use. The first one is "0", also for setups from before there could be several. */
+    val playlistId: String get() = str("plId", "0")
+    private fun ids(): List<String> = str("plIds", "0").split("\n").filter { it.isNotBlank() }
+    var playlistName: String
+        get() = str("plName")
+        set(v) = put("plName", v)
+
+    fun playlists(): List<Playlist> = if (!hasPlaylist) emptyList() else ids().map { playlist(it) }
+
+    fun playlist(id: String = playlistId): Playlist {
+        val p = if (id == playlistId) "" else "p$id:"
+        val m = str(p + "mode")
+        return if (m == "xtream") Playlist(id, str(p + "plName"), m, piece(host(str(p + "server"))), piece(str(p + "user")))
+        else Playlist(id, str(p + "plName"), m, piece(host(str(p + "m3u"))), "")
+    }
+
+    fun host(url: String) = url.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').substringBefore(':')
+    /** Just enough to recognize it: "myser•••". */
+    private fun piece(s: String): String = s.removePrefix("www.").let { if (it.isEmpty()) "" else it.take(minOf(5, (it.length + 1) / 2)) + "•••" }
+
+    private fun SharedPreferences.Editor.any(k: String, v: Any?) {
+        when (v) {
+            is String -> putString(k, v)
+            is Set<*> -> putStringSet(k, v.map { it.toString() }.toHashSet())
+            is Long -> putLong(k, v)
+            is Int -> putInt(k, v)
+            is Boolean -> putBoolean(k, v)
+            is Float -> putFloat(k, v)
+        }
+    }
+
+    private fun forgetCaches() { favCache = null; hiddenCache.clear(); hidChCache = null; hiddenChanges++ }
+
+    /** Parks the playlist in use and brings back [id]. A new id starts out empty. */
+    fun usePlaylist(id: String) {
+        val cur = playlistId
+        if (id == cur) return
+        val all = sp.all
+        val e = sp.edit()
+        for ((k, v) in all) if (k !in SHARED && !PARKED.matches(k)) { e.remove(k); e.any("p$cur:$k", v) }
+        for ((k, v) in all) if (k.startsWith("p$id:")) { e.remove(k); e.any(k.substringAfter(':'), v) }
+        e.putString("plId", id).putString("plIds", (ids() + id).distinct().joinToString("\n")).commit()
+        forgetCaches()
+    }
+
+    /** Makes room for another playlist and switches to it. */
+    fun addPlaylist() { if (hasPlaylist) usePlaylist(((ids().mapNotNull { it.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()) }
+
+    /** The saved playlist with this exact login, if there is one. */
+    fun findPlaylist(mode: String, m3u: String, server: String, user: String, pass: String): String? = ids().firstOrNull { id ->
+        val p = if (id == playlistId) "" else "p$id:"
+        str(p + "mode") == mode && if (mode == "m3u") str(p + "m3u") == m3u
+            else str(p + "server").trimEnd('/') == server.trimEnd('/') && str(p + "user") == user && str(p + "pass") == pass
+    }
+
+    /** Forgets a playlist and everything saved with it. Not for the one in use. */
+    fun removePlaylist(id: String) {
+        if (id == playlistId) return
+        val e = sp.edit()
+        for (k in sp.all.keys) if (k.startsWith("p$id:")) e.remove(k)
+        e.putString("plIds", (ids() - id).joinToString("\n")).commit()
+    }
+
     // ----- hidden categories -----
     private val hiddenCache = HashMap<Kind, MutableSet<String>>()
 
@@ -116,9 +190,7 @@ object Prefs {
             }
         }
         ed.commit()
-        favCache = null
-        hiddenCache.clear()
-        hidChCache = null
+        forgetCaches()
     }
 
     // ----- multi-screen -----

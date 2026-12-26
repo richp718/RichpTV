@@ -4,14 +4,19 @@ import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
 import android.util.Xml
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -74,10 +79,45 @@ object Repo {
     /** True when the playlist in memory is the current one. */
     val isLoaded: Boolean get() = loadedIdentity.isNotEmpty() && loadedIdentity == identity()
 
-    private fun cacheFile(dir: File) = File(dir, "playlist.bin")
+    /** Every playlist keeps its own saved copy, so switching back is quick. */
+    private fun cacheFile(dir: File, id: String = Prefs.playlistId) = File(dir, if (id == "0") "playlist.bin" else "playlist-$id.bin")
+
+    fun removeCache(dir: File, id: String) { cacheFile(dir, id).delete() }
+
+    /** Forget what is in memory, to make room for another playlist. */
+    fun clear() {
+        loadedIdentity = ""
+        live = emptyList(); movies = emptyList(); series = emptyList()
+        order = emptyMap(); index = emptyMap()
+        queue = emptyList(); lastOpenedKey = null
+        epgCache.clear(); infoCache.clear(); seriesCache.clear()
+        xmltv = null
+    }
+
+    @Volatile private var loadCall: Call? = null
+    /** Throws when the running load isn't wanted anymore. */
+    @Volatile private var checkWanted: () -> Unit = {}
+
+    /** Breaks off the download of a load whose job was just cancelled. */
+    fun stopLoading() { loadCall?.cancel() }
+
+    private fun open(url: String): Response {
+        val c = http.newCall(Request.Builder().url(url).header("User-Agent", UA).build())
+        loadCall = c
+        checkWanted()
+        return c.execute()
+    }
+
+    /** Network errors name the server, which shouldn't be readable on the TV. */
+    fun safeMessage(e: Exception): String {
+        val m = e.message ?: return e.javaClass.simpleName
+        val h = Prefs.host(if (isXtream) Prefs.server else Prefs.m3uUrl)
+        return if (h.isNotEmpty() && m.contains(h, true)) "Couldn't reach the server. Check the internet connection and the server address." else m
+    }
 
     suspend fun saveCache(dir: File) = withContext(Dispatchers.IO) {
         try {
+            val file = cacheFile(dir)
             val tmp = File(dir, "playlist.tmp")
             DataOutputStream(BufferedOutputStream(FileOutputStream(tmp), 1 shl 16)).use { o ->
                 o.writeInt(CACHE_VERSION)
@@ -97,7 +137,7 @@ object Repo {
                     }
                 }
             }
-            tmp.renameTo(cacheFile(dir))
+            tmp.renameTo(file)
         } catch (e: Exception) { } catch (e: OutOfMemoryError) { }
     }
 
@@ -147,7 +187,7 @@ object Repo {
 
     /** Told how far the download is ("Movies: 12,000"). Called from a background thread. */
     @Volatile var onProgress: ((String) -> Unit)? = null
-    private fun progress(what: String, n: Int) { if (n % 1000 == 0) onProgress?.invoke(if (n == 0) "$what…" else "$what: ${num(n)}") }
+    private fun progress(what: String, n: Int) { if (n % 1000 == 0) { checkWanted(); onProgress?.invoke(if (n == 0) "$what…" else "$what: ${num(n)}") } }
 
     /** Parts of the playlist the last load couldn't get ("movies"). The rest still works. */
     @Volatile var missing: List<String> = emptyList()
@@ -159,11 +199,15 @@ object Repo {
 
     suspend fun load() = withContext(Dispatchers.IO) {
         val id = identity()
+        val job = coroutineContext[Job]
+        val check = { job?.ensureActive(); if (identity() != id) throw CancellationException("Another playlist was picked") }
+        checkWanted = check
         val d = try {
             if (Prefs.mode == "xtream") loadXtream(id == loadedIdentity) else loadM3u()
         } catch (e: OutOfMemoryError) {
             throw IOException("This playlist is too big for this device's memory.")
         }
+        check()
         live = d.live; movies = d.movies; series = d.series
         order = d.order
         m3uEpgUrl = d.epgUrl
@@ -277,8 +321,7 @@ object Repo {
         var guide = ""
         var count = 0
         onProgress?.invoke("Playlist…")
-        val req = Request.Builder().url(url).header("User-Agent", UA).build()
-        http.newCall(req).execute().use { r ->
+        open(url).use { r ->
             if (!r.isSuccessful) throw IOException("The server answered with error ${r.code}")
             val body = r.body ?: throw IOException("The playlist is empty")
             var name: String? = null
@@ -348,8 +391,7 @@ object Repo {
 
     /** Reads a list from the server one entry at a time (lists can be over 100 MB), giving [each] only the fields it asked for. */
     private fun stream(action: String, fields: List<String>, each: (Array<String>) -> Unit) {
-        val req = Request.Builder().url(api(action)).header("User-Agent", UA).build()
-        http.newCall(req).execute().use { r ->
+        open(api(action)).use { r ->
             if (!r.isSuccessful) throw IOException("The server answered with error ${r.code}")
             val body = r.body ?: return
             val j = JsonReader(body.charStream().buffered(1 shl 16))
@@ -383,6 +425,8 @@ object Repo {
                 stream(action, fields) { out.add(make(it)); if (what.isNotEmpty()) progress(what, out.size) }
                 out.trimToSize()
                 return out
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (++tries == 2) throw if (e is IOException) e else IOException("The server's answer couldn't be read.")
             }
@@ -401,7 +445,7 @@ object Repo {
     /** [same]: this login is already loaded, so a part that fails can keep what is there. */
     private fun loadXtream(same: Boolean): Loaded {
         val authText = try { fetch(api()) } catch (e: IOException) {
-            throw IOException("Couldn't reach the server. Check the server address.\n(${e.message})")
+            throw IOException("Couldn't reach the server. Check the internet connection and the server address.")
         }
         val auth = try { JSONObject(authText) } catch (e: Exception) {
             throw IOException("The server didn't answer like an Xtream server. Check the server address.")
