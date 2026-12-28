@@ -137,7 +137,7 @@ class SetupActivity : AppCompatActivity() {
         }
         phone = s
         val url = "http://$ip:${s.port}"
-        urlView.text = "Scan with your phone camera, or open\n$url\n(phone and TV on the same Wi-Fi)" +
+        urlView.text = "Scan with your phone camera, or open\n$url\n(phone and TV on the same Wi-Fi)\n\n${Transfer.IPHONE_TIP}" +
             if (fresh) "\n\nGot a setup file from another TV? Scan this too, then choose the file." else ""
         qr.setImageBitmap(Transfer.qr(url, 400))
     }

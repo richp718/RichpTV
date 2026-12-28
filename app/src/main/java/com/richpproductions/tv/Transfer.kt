@@ -40,6 +40,21 @@ import kotlin.random.Random
 object Transfer {
     private val PORTS = 8097..8100
 
+    /** iPhones warn about every page that comes straight from a TV. */
+    const val IPHONE_TIP = "iPhone says \"Not Private\"? Tap Show IP Address. It's just your TV."
+
+    /** What was typed: the other TV's number (or whole address; null = search for it), the 4-digit code, and which port. */
+    class Code(val host: String?, val pin: String, val port: Int?)
+
+    /** Reads "361183", and also "36-1183", "36-1183-2" and "192.168.1.36-1183". Fire TV's number pad has no dash. */
+    fun readCode(raw: String): Code? {
+        val p = raw.trim().split('-', ' ', ':', '/', ',').filter { it.isNotBlank() }
+        if (p.size >= 2) return Code(p[0], p[1], p.getOrNull(2)?.toIntOrNull())
+        val d = p.firstOrNull() ?: return null
+        if (d.length !in 4..7 || !d.all { it in '0'..'9' }) return null
+        return Code(d.dropLast(4).ifEmpty { null }, d.takeLast(4), null)
+    }
+
     fun qr(text: String, size: Int): Bitmap {
         val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
@@ -113,14 +128,14 @@ object Transfer {
         val code = "$last-$pin$portPart"
         val fileUrl = "http://$ip:${server.port}/setup-file?pin=$pin&file=1"
         val same = TextView(a).apply {
-            text = "SAME HOUSE\n\nOn the other TV choose\n\"Copy from another TV\" and enter:\n\n$code\n\nIf that fails, type the full address:\n$ip-$pin"
+            text = "SAME HOUSE\n\nOn the other TV choose\n\"Copy from another TV\" and enter:\n\n$last$pin\n\nIf that TV has an older version\nof the app, enter:  $code"
             textSize = 18f
             gravity = Gravity.CENTER
         }
         val qrImg = ImageView(a).apply { setImageBitmap(qr(fileUrl, 360)) }
         val other = TextView(a).apply {
-            text = "ANOTHER HOUSE\n\nScan with your phone to save a\nsetup file. Take it (or text it)\nto the other house."
-            textSize = 18f
+            text = "ANOTHER HOUSE\nScan with your phone to save a setup file, then text it to the other house.\n$IPHONE_TIP"
+            textSize = 16f
             gravity = Gravity.CENTER
         }
         val otherCol = LinearLayout(a).apply {
@@ -149,8 +164,8 @@ object Transfer {
     /** Asks for the code, copies everything over, then calls [onDone] (load the playlist there). */
     fun showReceive(a: AppCompatActivity, onDone: () -> Unit) {
         val input = EditText(a).apply {
-            hint = "Code, like 45-4821"
-            // Number pad with a dash key; Done key set before the keyboard opens, and no
+            hint = "Code, like 454821"
+            // Number pad (some have a dash, Fire TV's doesn't); Done key set before the keyboard opens, and no
             // full-screen keyboard so the Copy button stays visible.
             inputType = InputType.TYPE_CLASS_PHONE
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE or
@@ -184,7 +199,7 @@ object Transfer {
         if (ip != null && phone.start()) {
             val url = "http://$ip:${phone.port}"
             box.addView(TextView(a).apply {
-                text = "\nANOTHER HOUSE: scan this with the phone that has the setup file, then tap \"Choose setup file\".  ($url)"
+                text = "\nANOTHER HOUSE: scan this with the phone that has the setup file, then tap \"Choose setup file\".  ($url)\n$IPHONE_TIP"
                 textSize = 16f
             })
             box.addView(ImageView(a).apply { setImageBitmap(qr(url, 300)) },
@@ -222,24 +237,24 @@ object Transfer {
     }
 
     private fun fetch(a: AppCompatActivity, raw: String, onDone: () -> Unit) {
-        val parts = raw.trim().split('-', ' ', ':', '/', ',').filter { it.isNotBlank() }
-        if (parts.size < 2) {
+        val code = readCode(raw)
+        if (code == null) {
             AlertDialog.Builder(a).setTitle("Copy didn't work")
-                .setMessage("That code doesn't look right. Type it exactly like it shows on the other TV, for example 45-4821.")
+                .setMessage("That code doesn't look right. Type it exactly like it shows on the other TV, for example 454821.")
                 .setPositiveButton("OK", null).show()
             return
         }
-        val hostPart = parts[0]
-        val pin = parts[1]
-        val portIdx = parts.getOrNull(2)?.toIntOrNull()
+        val hostPart = code.host
+        val pin = code.pin
+        val portIdx = code.port
         val mine = PhoneServer.localIp()
-        if (mine == null && !hostPart.contains('.')) {
+        if (mine == null && hostPart?.contains('.') != true) {
             AlertDialog.Builder(a).setTitle("Copy didn't work").setMessage("Connect this TV to Wi-Fi first.")
                 .setPositiveButton("OK", null).show()
             return
         }
         val prefix = mine?.substringBeforeLast('.')
-        val host = if (hostPart.contains('.')) hostPart else "$prefix.$hostPart"
+        val host = if (hostPart == null || hostPart.contains('.')) hostPart else "$prefix.$hostPart"
         val ports = if (portIdx != null) listOf(PORTS.first + portIdx - 1) else PORTS.toList()
 
         val progress = AlertDialog.Builder(a).setTitle("Copying…")
@@ -263,8 +278,8 @@ object Transfer {
                     }
                     return null
                 }
-                tryHost(host, ports)?.let { return@withContext it }
-                if (wrongPin) return@withContext "Wrong code. Check the 4 numbers after the dash on the other TV."
+                if (host != null) tryHost(host, ports)?.let { return@withContext it }
+                if (wrongPin) return@withContext "Wrong code. Check the last 4 numbers on the other TV."
 
                 // Not where the code said: look for the other TV anywhere on this network.
                 if (prefix != null) {
@@ -286,12 +301,12 @@ object Transfer {
                     pool.shutdown()
                     pool.awaitTermination(40, TimeUnit.SECONDS)
                     found.get()?.let { return@withContext it }
-                    if (wrongPin) return@withContext "Wrong code. Check the 4 numbers after the dash on the other TV."
+                    if (wrongPin) return@withContext "Wrong code. Check the last 4 numbers on the other TV."
                 }
                 "Couldn't find the other TV.\n\n" +
                     "• Make sure its \"Copy to another TV\" box is still open.\n" +
                     "• Both TVs must be on the same Wi-Fi (this TV is $mine).\n" +
-                    "• Or type the other TV's full address, then a dash and the 4 numbers, like 192.168.1.45-4821.\n\n" +
+                    "• Open the box on the other TV again and type the new code.\n\n" +
                     "Another way: use the QR code and a setup file (works even on different Wi-Fi)."
             }
             progress.dismiss()
